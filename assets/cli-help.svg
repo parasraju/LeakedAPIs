@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="406" viewBox="0 0 760 406" role="img" aria-label="python main.py --help">
+  <rect width="760" height="406" rx="12" fill="#0b1220"/>
+  <circle cx="20" cy="20" r="5" fill="#f87171"/>
+  <circle cx="38" cy="20" r="5" fill="#fbbf24"/>
+  <circle cx="56" cy="20" r="5" fill="#4ade80"/>
+  <text x="76" y="25" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">python main.py --help</text>
+  <text x="20" y="60" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">usage: api-instructor [-h]</text>
+  <text x="20" y="78" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">                      {scan,dashboard,providers,services,models,keys,validate}</text>
+  <text x="20" y="96" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">                      ...</text>
+  <text x="20" y="114" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13"> </text>
+  <text x="20" y="132" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">Scan GitHub for exposed API keys with a live dashboard</text>
+  <text x="20" y="150" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13"> </text>
+  <text x="20" y="168" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">positional arguments:</text>
+  <text x="20" y="186" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">  {scan,dashboard,providers,services,models,keys,validate}</text>
+  <text x="20" y="204" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">                        Mode: scan or dashboard</text>
+  <text x="20" y="222" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">    scan                Run scanner (CLI mode)</text>
+  <text x="20" y="240" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">    dashboard           Start the web dashboard</text>
+  <text x="20" y="258" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">    providers           List all configured providers</text>
+  <text x="20" y="276" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">    services            List services scanned by the GitHub scanner</text>
+  <text x="20" y="294" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">    models              List supported models</text>
+  <text x="20" y="312" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">    keys                Show configured API keys (masked)</text>
+  <text x="20" y="330" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">    validate            Validate a provider's API key</text>
+  <text x="20" y="348" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13"> </text>
+  <text x="20" y="366" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">options:</text>
+  <text x="20" y="384" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">  -h, --help            show this help message and exit</text>
+</svg>
