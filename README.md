@@ -1,122 +1,109 @@
 # API Instructor
 
-Scans GitHub for exposed API keys and displays results in a live dashboard.
+<p align="center">
+  <img alt="API Instructor" src="assets/banner.svg" width="720">
+</p>
 
-<div align="center">
+<p align="center">Scan GitHub for exposed API keys with a live dashboard.</p>
 
-  [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org)
-  [![Flask](https://img.shields.io/badge/Powered%20by-Flask-000000?logo=flask&logoColor=white)](https://flask.palletsprojects.com)
-  [![GitHub](https://img.shields.io/badge/GitHub%20API-181717?logo=github&logoColor=white)](https://github.com)
-  [![License](https://img.shields.io/badge/License-MIT-green.svg)]()
-  [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)]()
+<p align="center">
+  <a href="https://github.com/parasraju/LeakedAPIs"><img alt="Top language is Python" src="https://img.shields.io/github/languages/top/parasraju/LeakedAPIs"></a>
+  <a href="https://flask.palletsprojects.com/"><img alt="Requires Flask 3.0.0 or newer" src="https://img.shields.io/badge/Flask-%3E%3D3.0.0-000000?logo=flask&logoColor=white"></a>
+</p>
 
-  <a href="#setup"><img src="https://img.shields.io/badge/%E2%9A%A1-Setup-7c3aed?style=for-the-badge"></a>
-  <a href="#commands"><img src="https://img.shields.io/badge/%F0%9F%93%9A-Commands-2563eb?style=for-the-badge"></a>
-  <a href="#services-scanned"><img src="https://img.shields.io/badge/%F0%9F%94%8D-Services%20Scanned-0d9488?style=for-the-badge"></a>
-  <a href="#project-structure"><img src="https://img.shields.io/badge/%F0%9F%8F%97-Project%20Structure-475569?style=for-the-badge"></a>
+## Why
 
-</div>
+`scan` searches GitHub for strings that match known API key patterns and writes each hit to SQLite. `dashboard` reads that file and serves it in Flask.
 
----
+## Screenshot
 
-## Setup
+<p align="center">
+  <img alt="Terminal output of python main.py --help" src="assets/cli-help.svg" width="680">
+</p>
 
-```powershell
-cd D:\p\apiInstructor
+The image is the stdout of `python main.py --help`. The window title is the command that produced it.
+
+## Install
+
+```bash
 pip install -r requirements.txt
 ```
 
-## Commands
+## Usage
 
-### Scan (CLI mode)
+### Scan
 
-```powershell
-python main.py scan -t "github_pat_xxxx" "github_pat_yyyy"
+`scan` requires at least one GitHub personal access token.
+
+```bash
+python main.py scan -t <github_token>
 ```
 
 | Flag | Description |
-|---|---|
-| `-t` | GitHub personal access token(s) |
-| `-o` | Output database file (default: found_keys.db) |
-| `-s` | Services to scan for (default: all) |
-| `--max-pages` | Max pages per query (default: 50) |
-| `--delay` | Delay between requests in seconds (default: 3.0) |
+| --- | --- |
+| `-t`, `--tokens` | GitHub personal access tokens. Required. |
+| `-o`, `--output` | SQLite database path. Default is `found_keys.db`. |
+| `-s`, `--services` | Service names to scan for. Default is all of them. |
+| `--max-pages` | Maximum pages per query. Default is 50. |
+| `--delay` | Seconds between requests. Default is 3.0. |
 
-### Dashboard only
+### Dashboard
 
-```powershell
+Start the dashboard on the default host.
+
+```bash
 python main.py dashboard --port 5000
 ```
 
-### Dashboard + background scan
+Open http://127.0.0.1:5000.
 
-```powershell
-python main.py dashboard -t "github_pat_xxxx" --port 5000
+Pass `-t` when the dashboard should scan in the background.
+
+```bash
+python main.py dashboard -t <github_token> --port 5000
 ```
-
 
 | Flag | Description |
-|---|---|
-| `--port` | Dashboard port (default: 5000) |
-| `--host` | Dashboard host (default: 127.0.0.1) |
-| `-t` | GitHub tokens to scan in background |
-| `--max-pages` | Max pages per query (default: 20) |
-| `--delay` | Delay between requests (default: 5.0) |
+| --- | --- |
+| `--port` | Dashboard port. Default is 5000. |
+| `--host` | Dashboard host. Default is `127.0.0.1`. |
+| `-t`, `--tokens` | GitHub tokens for a background scan. |
+| `-o`, `--output` | SQLite database path. Default is `found_keys.db`. |
+| `-s`, `--services` | Service names to scan for. |
+| `--max-pages` | Maximum pages per query. Default is 20. |
+| `--delay` | Seconds between requests. Default is 5.0. |
 
-Open **http://127.0.0.1:5000** in your browser.
+### Providers, keys, and models
 
-### Provider & model tools
+These commands read the local provider registry. The reference is [Provider reference](docs/PROVIDERS.md).
 
-API Instructor ships a unified provider registry, key manager, validator and
-model catalog — see **docs/PROVIDERS.md** for the full reference.
-
-```powershell
-python main.py providers                        # list supported providers
-python main.py keys                             # configured keys (always masked)
-python main.py validate openai                  # validate a key (env var)
-python main.py validate                         # health of every provider
-python main.py models                           # verified model catalog
-python main.py models --alias deepseek:reasoner # resolve a convenience alias
-python main.py models --discover groq           # live model discovery
+```bash
+python main.py providers
+python main.py keys
+python main.py validate openai
+python main.py validate
+python main.py models
+python main.py models --alias deepseek:reasoner
+python main.py models --discover groq
 ```
 
-Dashboard routes: `/api/providers`, `/api/models`, `/api/keys/status`,
-`/api/health`, `/api/validate/{provider}`, `/api/models/discover`.
+`keys` prints configured keys with the secret masked. `validate` checks one provider, or every configured provider when you omit the name. It uses `--key` when you pass one, and the provider environment variable otherwise. `models --discover` calls the provider and needs that provider's API key in the environment.
 
-### Migrate old JSON data
+`python migrate.py` copies a legacy `found_keys.json` file into SQLite.
 
-```powershell
-python migrate.py
-```
+## Features
 
-## Services scanned
+- `scan` stores matches in `found_keys.db`.
+- `dashboard` serves those matches on `127.0.0.1:5000`.
+- `providers`, `keys`, `models`, and `validate` inspect the local provider registry.
+- `services` prints the names the GitHub scanner matches.
 
-OpenAI, HuggingFace, Anthropic, Stripe, GitHub, Google Gemini, Telegram Bot,
-Discord Bot, SendGrid, GitLab, Notion, Linear, Mailgun, Mapbox, Slack, AWS,
-xAI, DeepSeek, Mistral, Groq, Together AI, Cerebras, Replicate, Perplexity.
+`python main.py services` prints these names:
 
-## Project structure
+OpenAI, HuggingFace, Anthropic, Stripe, GitHub, GoogleGemini, TelegramBot, DiscordBot, SendGrid, GitLab, Notion, Linear, Mailgun, Mapbox, SlackBot, AWSKey, Pinecone, Supabase, Firebase, Cloudflare, Sentry, Twilio, OpenRouter, xAI, DeepSeek, Groq, TogetherAI, Cerebras, Replicate, Perplexity.
 
-```
-apiInstructor/
-├── main.py                  Entry point
-├── requirements.txt
-├── migrate.py               Migrate old found_keys.json to SQLite
-├── api/
-│   ├── cli.py               Argument parsing
-│   ├── db.py                SQLite database
-│   ├── patterns.py          Regex patterns + search queries
-│   ├── scanner.py           GitHub scanner
-│   ├── validators.py        API key validators
-│   ├── dashboard/           Flask web app (app.py, templates/, static/)
-│   └── providers/           Provider registry, key manager,
-│                            validation, adapters, model catalog
-│       ├── catalog.py       Provider declarations (add providers here)
-│       ├── registry.py      Provider registry + health
-│       ├── keys.py          Env config + key masking
-│       ├── validation.py    validate(), health_of()
-│       ├── adapters.py      OpenAI-compatible / Anthropic adapters
-│       ├── models.py        Model catalog, aliases, discovery
-│       └── errors.py        Error normalization
-└── tests/                   Pytest suite (incl. test_provider_*)
-```
+Dashboard routes are `/api/providers`, `/api/models`, `/api/keys/status`, `/api/health`, `/api/validate/<provider>` (POST), and `/api/models/discover` (POST).
+
+## License
+
+This repository has no `LICENSE` file. GitHub reports no license on [parasraju/LeakedAPIs](https://github.com/parasraju/LeakedAPIs).

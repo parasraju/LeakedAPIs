@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="180" viewBox="0 0 880 180" role="img" aria-label="API Instructor">
+  <rect width="880" height="180" rx="16" fill="#0b1220"/>
+  <rect width="8" height="180" fill="#38bdf8"/>
+  <text x="40" y="82" fill="#f8fafc" font-family="Georgia, Times New Roman, serif" font-size="40">API Instructor</text>
+  <text x="40" y="122" fill="#94a3b8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18">Scan GitHub for exposed API keys with a live dashboard</text>
+</svg>
