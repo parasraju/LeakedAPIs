@@ -106,4 +106,4 @@ Dashboard routes are `/api/providers`, `/api/models`, `/api/keys/status`, `/api/
 
 ## License
 
-This repository has no `LICENSE` file. GitHub reports no license on [parasraju/LeakedAPIs](https://github.com/parasraju/LeakedAPIs).
+The project software is licensed under the [MIT License](LICENSE).
