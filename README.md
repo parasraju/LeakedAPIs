@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/parasraju/LeakedAPIs"><img alt="Top language is Python" src="https://img.shields.io/github/languages/top/parasraju/LeakedAPIs"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/parasraju/LeakedAPIs"></a>
   <a href="https://flask.palletsprojects.com/"><img alt="Requires Flask 3.0.0 or newer" src="https://img.shields.io/badge/Flask-%3E%3D3.0.0-000000?logo=flask&logoColor=white"></a>
 </p>
 
