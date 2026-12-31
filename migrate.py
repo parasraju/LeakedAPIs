@@ -53,18 +53,20 @@ def migrate(db_path: str = "found_keys.db", json_path: str = "found_keys.json") 
         with open(json_file, encoding="utf-8") as f:
             data = json.load(f)
 
+        all_secrets = tuple(
+            {
+                key_val
+                for entry in data
+                if isinstance(entry, dict)
+                for key_val in (entry.get("key"),)
+                if isinstance(key_val, str) and key_val.strip() and not is_redacted_value(key_val)
+            }
+        )
+
         count = 0
         with db:
             for entry in data:
                 record_id = generate_record_id()
-                key_val = entry.get("key")
-                secrets = (
-                    (key_val,)
-                    if isinstance(key_val, str)
-                    and key_val.strip()
-                    and not is_redacted_value(key_val)
-                    else ()
-                )
                 raw_service = entry.get("type")
                 raw_file_url = entry.get("file_url")
                 raw_repo = entry.get("repo")
@@ -72,22 +74,25 @@ def migrate(db_path: str = "found_keys.db", json_path: str = "found_keys.json") 
                 raw_repo_url = entry.get("repo_url")
                 raw_path = entry.get("path")
                 safe_service = sanitize_text(
-                    raw_service if isinstance(raw_service, str) and raw_service else "?", secrets
+                    raw_service if isinstance(raw_service, str) and raw_service else "?",
+                    all_secrets,
                 )
                 safe_file_url = sanitize_text(
-                    sanitize_url(raw_file_url if isinstance(raw_file_url, str) else ""), secrets
+                    sanitize_url(raw_file_url if isinstance(raw_file_url, str) else ""),
+                    all_secrets,
                 )
                 safe_repo = sanitize_text(
-                    raw_repo if isinstance(raw_repo, str) else "", secrets
+                    raw_repo if isinstance(raw_repo, str) else "", all_secrets
                 )
                 safe_owner = sanitize_text(
-                    raw_owner if isinstance(raw_owner, str) else "", secrets
+                    raw_owner if isinstance(raw_owner, str) else "", all_secrets
                 )
                 safe_repo_url = sanitize_text(
-                    sanitize_url(raw_repo_url if isinstance(raw_repo_url, str) else ""), secrets
+                    sanitize_url(raw_repo_url if isinstance(raw_repo_url, str) else ""),
+                    all_secrets,
                 )
                 safe_path = sanitize_text(
-                    raw_path if isinstance(raw_path, str) else "", secrets
+                    raw_path if isinstance(raw_path, str) else "", all_secrets
                 )
                 try:
                     db.execute(

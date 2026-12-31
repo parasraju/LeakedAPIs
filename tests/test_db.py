@@ -244,6 +244,66 @@ def test_initialize_refuses_legacy_db_without_modifying_or_creating_sidecars(tmp
     assert not (tmp_path / "legacy.db-shm").exists()
 
 
+def test_previous_record_secret_is_scrubbed_from_later_record_metadata(tmp_path):
+    db_path = tmp_path / "cross_record.db"
+    db = Database(str(db_path))
+    db.initialize()
+
+    marker_one = "DEMO_CROSS_FIRST_MARKER_501"
+    marker_two = "SYNTH_CROSS_SECOND_MARKER_602"
+    marker_one_preview = f"{marker_one[:12]}...{marker_one[-6:]}"
+
+    assert db.add_key(
+        marker_one,
+        "ServiceFirst",
+        True,
+        repo="acme/first",
+        owner="acme",
+        path="first.env",
+    )
+    assert db.add_key(
+        marker_two,
+        f"Service-{marker_one}",
+        False,
+        file_url=f"https://github.com/acme/second/{marker_one}/cfg.py?token={marker_one_preview}",
+        repo=f"acme/{marker_one}",
+        owner=f"owner-{marker_one_preview}",
+        repo_url=f"https://github.com/acme/{marker_one}",
+        path=f"paths/{marker_one}.env",
+    )
+
+    assert set(db.known_secrets) == {marker_one, marker_two}
+    rows = db.get_keys()
+    assert len(rows) == 2
+    for row in rows:
+        assert row["key"] == REDACTED_VALUE
+        for value in row.values():
+            if isinstance(value, str):
+                assert marker_one not in value
+                assert marker_two not in value
+                assert marker_one_preview not in value
+
+    second = next(r for r in rows if r["service"].startswith("Service-"))
+    assert second["service"] == f"Service-{REDACTED_VALUE}"
+    assert second["repo"] == f"acme/{REDACTED_VALUE}"
+    assert second["owner"] == f"owner-{REDACTED_VALUE}"
+    assert second["path"] == f"paths/{REDACTED_VALUE}.env"
+    assert second["file_url"] == (
+        f"https://github.com/acme/second/{REDACTED_VALUE}/cfg.py?token={REDACTED_VALUE}"
+    )
+    assert second["repo_url"] == f"https://github.com/acme/{REDACTED_VALUE}"
+    assert second["cluster_id"]
+    assert second["content_hash"]
+
+    # Active WAL/SHM and post-checkpoint files contain no markers or previews.
+    markers = (marker_one, marker_two, marker_one_preview)
+    _assert_markers_absent(_collect_disk_bytes(tmp_path, prefix="cross_record.db"), markers)
+    db._conn.execute("PRAGMA wal_checkpoint(FULL)")
+    db.close()
+    assert db.known_secrets == ()
+    _assert_markers_absent(_collect_disk_bytes(tmp_path, prefix="cross_record.db"), markers)
+
+
 def test_unrelated_legacy_files_are_untouched(tmp_path):
     legacy_db = tmp_path / "legacy_found_keys.db"
     conn = sqlite3.connect(str(legacy_db))

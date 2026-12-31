@@ -16,6 +16,7 @@ import requests
 
 from api.db import (
     REDACTED_VALUE,
+    is_redacted_value,
     minimize_json_record,
     sanitize_text,
     sanitize_url,
@@ -128,6 +129,7 @@ class Scanner:
         self.bloom = BloomFilter()
         self._content_hashes: set[str] = set()
         self._saved_keys: set[str] = set()
+        self._known_secrets: set[str] = set()
         self._empty_pages_streak = 0
         self._owns_result_file = False
         self._owned_result_path: Path | None = None
@@ -271,6 +273,8 @@ class Scanner:
                         "key": key,
                         "valid": valid,
                     }
+                    if isinstance(key, str) and key.strip() and not is_redacted_value(key):
+                        self._known_secrets.add(key)
                     found.append(entry)
                     self.existing_keys.add(key)
                     self.bloom.add(key)
@@ -382,6 +386,8 @@ class Scanner:
                 import hashlib
                 h = hashlib.md5(content.encode()).hexdigest()
                 self._content_hashes.add(h)
+                if isinstance(key, str) and key.strip() and not is_redacted_value(key):
+                    self._known_secrets.add(key)
                 found.append(
                     {
                         "key": key,
@@ -462,7 +468,19 @@ class Scanner:
                 "Use a fresh output path instead of overwriting a legacy JSON file; "
                 "see SECURITY.md for owner-controlled manual cleanup steps."
             )
-        minimized_results = [minimize_json_record(entry) for entry in results]
+        for entry in results:
+            key_val = entry.get("key")
+            if isinstance(key_val, str) and key_val.strip() and not is_redacted_value(key_val):
+                self._known_secrets.add(key_val)
+        db_secrets = (
+            self.db.known_secrets
+            if self.db is not None and hasattr(self.db, "known_secrets")
+            else ()
+        )
+        all_secrets = tuple(self._known_secrets | set(db_secrets))
+        minimized_results = [
+            minimize_json_record(entry, known_secrets=all_secrets) for entry in results
+        ]
         try:
             payload = json.dumps(minimized_results, indent=2)
             with open(self.result_file, "w", encoding="utf-8") as f:

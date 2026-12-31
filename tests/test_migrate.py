@@ -126,6 +126,80 @@ def test_migrate_refuses_legacy_db_without_modifying_files(tmp_path):
     assert hashlib.sha256(json_path.read_bytes()).hexdigest() == before_json_hash
 
 
+def test_migrate_scrubs_cross_record_secrets_without_modifying_source(tmp_path):
+    m1 = "DEMO_MIGRATE_CROSS_ONE_111"
+    m2 = "SYNTH_MIGRATE_CROSS_TWO_222"
+    m1_preview = f"{m1[:12]}...{m1[-6:]}"
+    json_path = tmp_path / "cross_found_keys.json"
+    json_path.write_text(
+        json.dumps(
+            [
+                {
+                    "key": m1,
+                    "type": f"Svc-{m2}",
+                    "repo": f"acme/{m2}",
+                    "owner": "acme",
+                    "path": f"one/{m2}.env",
+                    "file_url": f"https://github.com/acme/{m2}/blob/main/a.env",
+                    "repo_url": f"https://github.com/acme/{m2}",
+                    "valid": True,
+                },
+                {
+                    "key": m2,
+                    "type": f"Svc-{m1_preview}",
+                    "repo": f"acme/{m1}",
+                    "owner": f"owner-{m1}",
+                    "path": f"two/{m1_preview}.env",
+                    "file_url": f"https://github.com/acme/{m1}/blob/main/b.env?x={m1_preview}",
+                    "repo_url": f"https://github.com/acme/{m1}",
+                    "valid": False,
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    before_hash = hashlib.sha256(json_path.read_bytes()).hexdigest()
+    db_path = tmp_path / "cross_migrated.db"
+
+    migrate(str(db_path), str(json_path))
+
+    conn = sqlite3.connect(str(db_path))
+    rows = conn.execute(
+        "SELECT key, service, repo, owner, path, file_url, repo_url, valid "
+        "FROM keys ORDER BY id"
+    ).fetchall()
+    conn.close()
+
+    assert rows == [
+        (
+            REDACTED_VALUE,
+            f"Svc-{REDACTED_VALUE}",
+            f"acme/{REDACTED_VALUE}",
+            "acme",
+            f"one/{REDACTED_VALUE}.env",
+            f"https://github.com/acme/{REDACTED_VALUE}/blob/main/a.env",
+            f"https://github.com/acme/{REDACTED_VALUE}",
+            1,
+        ),
+        (
+            REDACTED_VALUE,
+            f"Svc-{REDACTED_VALUE}",
+            f"acme/{REDACTED_VALUE}",
+            f"owner-{REDACTED_VALUE}",
+            f"two/{REDACTED_VALUE}.env",
+            f"https://github.com/acme/{REDACTED_VALUE}/blob/main/b.env?x={REDACTED_VALUE}",
+            f"https://github.com/acme/{REDACTED_VALUE}",
+            0,
+        ),
+    ]
+    for path in tmp_path.iterdir():
+        if path.is_file() and path.name.startswith("cross_migrated.db"):
+            raw = path.read_bytes()
+            for marker in (m1, m2, m1_preview):
+                assert marker.encode() not in raw
+    assert hashlib.sha256(json_path.read_bytes()).hexdigest() == before_hash
+
+
 def test_migrate_tolerates_missing_json(tmp_path):
     db_path = tmp_path / "migrated.db"
     migrate(str(db_path), str(tmp_path / "does-not-exist.json"))

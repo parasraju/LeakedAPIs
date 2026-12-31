@@ -274,6 +274,104 @@ def test_save_results_writes_json_and_db(tmp_path):
                 assert marker.encode() not in raw
 
 
+def test_save_results_scrubs_previous_record_secrets_from_json_and_sqlite(tmp_path):
+    import json
+
+    from api.db import REDACTED_VALUE
+
+    m1 = "DEMO_CROSS_BATCH_ONE_701"
+    m2 = "SYNTH_CROSS_BATCH_TWO_802"
+    m3 = "TEST_CROSS_DB_THREE_903"
+    m1_preview = f"{m1[:12]}...{m1[-6:]}"
+
+    config = two_token_config()
+    db = Database(str(tmp_path / "cross.db"))
+    db.initialize()
+    # Cross-path: M3 is already known via db.add_key() before Scanner.save_results().
+    db.add_key(m3, "PreexistingSvc", True, repo="acme/pre", owner="acme", path="pre.env")
+
+    out = tmp_path / "cross.json"
+    scanner = Scanner(config, db=db, result_file=str(out))
+
+    rec1 = {
+        "key": m1,
+        "type": f"Svc-{m2}",
+        "valid": True,
+        "repo": "acme/one",
+        "owner": "acme",
+        "path": f"one/{m2}.env",
+        "file_url": f"https://github.com/acme/one/blob/main/{m2}.env?ref=main",
+        "repo_url": "https://github.com/acme/one",
+    }
+    rec2 = {
+        "key": m2,
+        "type": "SvcTwo",
+        "valid": False,
+        "repo": f"acme/{m1}",
+        "owner": f"owner-{m1_preview}",
+        "path": f"two/{m1}.env",
+        "file_url": f"https://github.com/acme/two/blob/main/{m1}.env?note={m1_preview}",
+        "repo_url": f"https://github.com/acme/{m1}",
+    }
+    # 1. Single-batch bidirectional cross-record scrubbing.
+    scanner.save_results([rec1, rec2])
+
+    # 2. Multi-call cross-batch leak + 3. Cross-path leak from db.known_secrets.
+    rec3 = {
+        "key": "DEMO_CROSS_LATER_FOUR_904",
+        "type": f"Svc-{m3}",
+        "valid": True,
+        "repo": f"acme/{m1}",
+        "owner": "acme",
+        "path": f"three/{m3}.env",
+        "file_url": f"https://github.com/acme/three/{m1}/{m3}.env?ref=main",
+        "repo_url": f"https://github.com/acme/{m3}",
+    }
+    scanner.save_results([rec1, rec2, rec3])
+
+    raw_json = out.read_text(encoding="utf-8")
+    all_markers = (m1, m2, m3, m1_preview, "DEMO_CROSS_LATER_FOUR_904")
+    for marker in all_markers:
+        assert marker not in raw_json
+
+    saved = json.loads(raw_json)
+    assert len(saved) == 3
+    assert {r["key"] for r in saved} == {REDACTED_VALUE}
+    assert saved[0]["type"] == f"Svc-{REDACTED_VALUE}"
+    assert saved[0]["owner"] == "acme"
+    assert saved[1]["repo"] == f"acme/{REDACTED_VALUE}"
+    assert saved[1]["owner"] == f"owner-{REDACTED_VALUE}"
+    assert saved[2]["type"] == f"Svc-{REDACTED_VALUE}"
+    assert saved[2]["repo"] == f"acme/{REDACTED_VALUE}"
+    assert saved[2]["path"] == f"three/{REDACTED_VALUE}.env"
+    assert saved[2]["file_url"] == (
+        f"https://github.com/acme/three/{REDACTED_VALUE}/{REDACTED_VALUE}.env?ref=main"
+    )
+
+    # Caller dicts were not mutated.
+    assert rec1["key"] == m1
+    assert rec1["type"] == f"Svc-{m2}"
+    assert rec2["repo"] == f"acme/{m1}"
+    assert rec3["path"] == f"three/{m3}.env"
+
+    rows = db.get_keys()
+    assert len(rows) == 4
+    for row in rows:
+        assert row["key"] == REDACTED_VALUE
+        for value in row.values():
+            if isinstance(value, str):
+                for marker in all_markers:
+                    assert marker not in value
+
+    db._conn.execute("PRAGMA wal_checkpoint(FULL)")
+    db.close()
+    for path in tmp_path.iterdir():
+        if path.is_file() and path.name.startswith("cross."):
+            raw = path.read_bytes()
+            for marker in all_markers:
+                assert marker.encode() not in raw
+
+
 def test_save_results_swallows_serialization_error(tmp_path, monkeypatch):
     import ApiInstructor
 

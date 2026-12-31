@@ -71,14 +71,17 @@ def sanitize_url(url: str) -> str:
     )
 
 
-def minimize_json_record(entry: dict) -> dict:
+def minimize_json_record(entry: dict, known_secrets: tuple[str, ...] = ()) -> dict:
     """Return a new JSON record with only allowlisted metadata, a fresh ID, and redacted key."""
     key_val = entry.get("key")
-    secrets = (
-        (key_val,)
-        if isinstance(key_val, str) and key_val.strip() and not _is_redacted(key_val)
-        else ()
-    )
+    combined = [
+        s
+        for s in known_secrets
+        if isinstance(s, str) and s.strip() and not _is_redacted(s)
+    ]
+    if isinstance(key_val, str) and key_val.strip() and not _is_redacted(key_val):
+        combined.append(key_val)
+    secrets = tuple(combined)
     minimized: dict = {
         "record_id": generate_record_id(),
         "key": REDACTED_VALUE,
@@ -106,7 +109,11 @@ def sanitize_text(text: str, known_secrets: tuple[str, ...] = ()) -> str:
 
     result = text
     for secret in sorted(
-        {s for s in known_secrets if s and not _is_redacted(s)},
+        {
+            s
+            for s in known_secrets
+            if isinstance(s, str) and s.strip() and not _is_redacted(s)
+        },
         key=len,
         reverse=True,
     ):
@@ -246,6 +253,12 @@ class Database:
         with self._lock:
             return bool(key) and key in self._blocked_keys
 
+    @property
+    def known_secrets(self) -> tuple[str, ...]:
+        """Return previously seen raw secret values tracked in memory only."""
+        with self._lock:
+            return tuple(self._known_secrets)
+
     def _severity(self, service: str, valid: bool, path: str) -> str:
         if not valid:
             return "low"
@@ -288,23 +301,8 @@ class Database:
         path: str = "",
     ) -> bool:
         now = datetime.now(timezone.utc).isoformat()
-        trackable = bool(key and key.strip()) and not _is_redacted(key)
-        secrets = (key,) if trackable else ()
-        safe_service = sanitize_text(service, secrets)
-        safe_file_url = sanitize_text(sanitize_url(file_url), secrets)
-        safe_repo = sanitize_text(repo, secrets)
-        safe_owner = sanitize_text(owner, secrets)
-        safe_repo_url = sanitize_text(sanitize_url(repo_url), secrets)
-        safe_path = sanitize_text(path, secrets)
-        severity = self._severity(safe_service, valid, safe_path)
-        cluster = self._cluster_id(safe_service, safe_repo, safe_path)
-        content_h = (
-            hashlib.md5(f"{safe_repo}:{safe_path}".encode()).hexdigest()[:12]
-            if safe_repo
-            else ""
-        )
-
         with self._lock:
+            trackable = isinstance(key, str) and bool(key.strip()) and not _is_redacted(key)
             if trackable:
                 self._known_secrets.add(key)
                 if key in self._blocked_keys:
@@ -312,6 +310,21 @@ class Database:
                 existing_id = self._seen_keys.get(key)
             else:
                 existing_id = None
+
+            secrets = tuple(self._known_secrets)
+            safe_service = sanitize_text(service, secrets)
+            safe_file_url = sanitize_text(sanitize_url(file_url), secrets)
+            safe_repo = sanitize_text(repo, secrets)
+            safe_owner = sanitize_text(owner, secrets)
+            safe_repo_url = sanitize_text(sanitize_url(repo_url), secrets)
+            safe_path = sanitize_text(path, secrets)
+            severity = self._severity(safe_service, valid, safe_path)
+            cluster = self._cluster_id(safe_service, safe_repo, safe_path)
+            content_h = (
+                hashlib.md5(f"{safe_repo}:{safe_path}".encode()).hexdigest()[:12]
+                if safe_repo
+                else ""
+            )
 
             if existing_id is not None:
                 self._conn.execute(
