@@ -8,3 +8,9 @@ found_keys.json
 .env
 .env.*
 !.env.example
+
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
