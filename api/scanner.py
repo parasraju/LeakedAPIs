@@ -5,7 +5,7 @@ import time
 
 import requests
 
-from .db import Database
+from .db import REDACTED_VALUE, Database
 from .patterns import ALL_QUERIES, PATTERNS, has_keyword_context, is_placeholder, shannon_entropy
 from .validators import VALIDATORS
 
@@ -162,7 +162,7 @@ class Scanner:
                 if self.db.key_exists(key) or self.db.is_blocked(key):
                     continue
 
-                logger.info("Found %s key: %s...%s", service, key[:12], key[-6:])
+                logger.info("Found %s key: %s", service, REDACTED_VALUE)
                 self.db.add_activity(f"Found {service} key in {repo}", "info")
 
                 valid = self.validate_key(key, service)
@@ -171,7 +171,7 @@ class Scanner:
                 if valid:
                     keys_found += 1
                     self.db.add_activity(
-                        f"VALID {service} key: {key[:12]}...{key[-6:]} in {repo}",
+                        f"VALID {service} key: {REDACTED_VALUE} in {repo}",
                         "success",
                     )
                 else:
