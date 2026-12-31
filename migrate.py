@@ -50,21 +50,33 @@ def migrate(db_path: str = "found_keys.db", json_path: str = "found_keys.json") 
         if not json_file.exists():
             logger.info("No %s found - starting fresh", json_path)
             return
-        with open(json_file, encoding="utf-8") as f:
-            data = json.load(f)
-
-        all_secrets = tuple(
-            {
-                key_val
-                for entry in data
-                if isinstance(entry, dict)
-                for key_val in (entry.get("key"),)
-                if isinstance(key_val, str) and key_val.strip() and not is_redacted_value(key_val)
-            }
-        )
-
         count = 0
         with db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS legacy_json_import (
+                    id INTEGER PRIMARY KEY CHECK (id = 1)
+                )"""
+            )
+            if db.execute("SELECT 1 FROM legacy_json_import").fetchone():
+                logger.info("Legacy JSON has already been imported into this database")
+                return
+            if db.execute("SELECT 1 FROM keys LIMIT 1").fetchone():
+                raise RuntimeError("Use a fresh destination database for legacy JSON import.")
+
+            with json_file.open(encoding="utf-8") as f:
+                data = json.load(f)
+
+            all_secrets = tuple(
+                {
+                    key_val
+                    for entry in data
+                    if isinstance(entry, dict)
+                    for key_val in (entry.get("key"),)
+                    if isinstance(key_val, str) and key_val.strip() and not is_redacted_value(key_val)
+                }
+            )
+
             for entry in data:
                 record_id = generate_record_id()
                 raw_service = entry.get("type")
@@ -94,27 +106,24 @@ def migrate(db_path: str = "found_keys.db", json_path: str = "found_keys.json") 
                 safe_path = sanitize_text(
                     raw_path if isinstance(raw_path, str) else "", all_secrets
                 )
-                try:
-                    db.execute(
-                        """INSERT OR IGNORE INTO keys
-                        (record_id, key, service, file_url, repo, owner, repo_url, path, valid)
-                        VALUES (?,?,?,?,?,?,?,?,?)""",
-                        (
-                            record_id,
-                            REDACTED_VALUE,
-                            safe_service,
-                            safe_file_url,
-                            safe_repo,
-                            safe_owner,
-                            safe_repo_url,
-                            safe_path,
-                            1 if entry.get("valid") else 0,
-                        ),
-                    )
-                except sqlite3.Error as e:
-                    logger.warning("Skipping malformed entry %s: %s", REDACTED_VALUE, e)
-                    continue
+                db.execute(
+                    """INSERT INTO keys
+                    (record_id, key, service, file_url, repo, owner, repo_url, path, valid)
+                    VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (
+                        record_id,
+                        REDACTED_VALUE,
+                        safe_service,
+                        safe_file_url,
+                        safe_repo,
+                        safe_owner,
+                        safe_repo_url,
+                        safe_path,
+                        1 if entry.get("valid") else 0,
+                    ),
+                )
                 count += 1
+            db.execute("INSERT INTO legacy_json_import (id) VALUES (1)")
             db.execute(
                 "INSERT INTO activity_log (message, level) VALUES (?, ?)",
                 (f"Migrated {count} keys from {json_path}", "info"),

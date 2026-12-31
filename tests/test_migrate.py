@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -210,3 +211,23 @@ def test_migrate_tolerates_missing_json(tmp_path):
     ).fetchall()
     assert tables
     conn.close()
+
+
+def test_migrate_retry_keeps_the_original_rows_and_activity(tmp_path):
+    json_path = tmp_path / "found_keys.json"
+    json_path.write_text(
+        json.dumps([{"key": "DEMO_MIGRATE_RETRY_101", "type": "OpenAI"}]),
+        encoding="utf-8",
+    )
+    db_path = tmp_path / "migrated.db"
+
+    migrate(str(db_path), str(json_path))
+    with closing(sqlite3.connect(db_path)) as conn:
+        rows = conn.execute("SELECT * FROM keys").fetchall()
+        activity = conn.execute("SELECT * FROM activity_log").fetchall()
+        assert len(rows) == len(activity) == 1
+
+        migrate(str(db_path), str(json_path))
+
+        assert conn.execute("SELECT * FROM keys").fetchall() == rows
+        assert conn.execute("SELECT * FROM activity_log").fetchall() == activity

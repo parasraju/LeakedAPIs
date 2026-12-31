@@ -32,6 +32,7 @@ Older databases used `key TEXT NOT NULL UNIQUE` and could retain raw credential 
 - `Scanner` does not automatically load pre-existing `found_keys.json` files into memory during initialization or scanning, and `Scanner.save_results()` raises a `RuntimeError` rather than overwriting a pre-existing output file it did not create.
 - Point new runs at a fresh database path (for example `--output found_keys_minimized.db`) and a fresh JSON path. Calling `Database.initialize()` or `migrate.py` on a legacy database whose `keys` table lacks `record_id` raises a `RuntimeError` without reading rows, altering the schema, or creating `-wal`/`-shm` sidecar files.
 - In-memory deduplication/blocking (`key_exists`, `is_blocked`) applies to the current process only; restarting starts with an empty in-memory set rather than persisting raw secrets on disk.
+- Manual JSON import requires an empty destination database. Retrying a completed import against the same destination leaves its records unchanged.
 
 ### Safe, owner-controlled manual cleanup
 

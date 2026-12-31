@@ -131,7 +131,6 @@ class Scanner:
         self._saved_keys: set[str] = set()
         self._known_secrets: set[str] = set()
         self._empty_pages_streak = 0
-        self._owns_result_file = False
         self._owned_result_path: Path | None = None
 
     def get_headers(self) -> dict[str, str]:
@@ -460,14 +459,7 @@ class Scanner:
 
     def save_results(self, results: list[dict]) -> None:
         target_path = Path(self.result_file).resolve()
-        if self.result_file.exists() and (
-            not self._owns_result_file or self._owned_result_path != target_path
-        ):
-            raise RuntimeError(
-                f"Refusing to overwrite pre-existing output file '{self.result_file}'. "
-                "Use a fresh output path instead of overwriting a legacy JSON file; "
-                "see SECURITY.md for owner-controlled manual cleanup steps."
-            )
+        owns_target = self._owned_result_path == target_path
         for entry in results:
             key_val = entry.get("key")
             if isinstance(key_val, str) and key_val.strip() and not is_redacted_value(key_val):
@@ -483,12 +475,17 @@ class Scanner:
         ]
         try:
             payload = json.dumps(minimized_results, indent=2)
-            with open(self.result_file, "w", encoding="utf-8") as f:
+            with open(self.result_file, "w" if owns_target else "x", encoding="utf-8") as f:
                 f.write(payload)
+        except FileExistsError as e:
+            raise RuntimeError(
+                f"Refusing to overwrite pre-existing output file '{self.result_file}'. "
+                "Use a fresh output path instead of overwriting a legacy JSON file; "
+                "see SECURITY.md for owner-controlled manual cleanup steps."
+            ) from e
         except (OSError, TypeError) as e:
             logger.exception("Error saving results to %s: %s", self.result_file, e)
         else:
-            self._owns_result_file = True
             self._owned_result_path = target_path
             logger.info("Results saved to %s", self.result_file)
         if self.db:

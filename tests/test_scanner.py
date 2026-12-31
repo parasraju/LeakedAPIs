@@ -443,6 +443,22 @@ def test_legacy_json_is_not_auto_loaded_or_overwritten(tmp_path):
     db.close()
 
 
+def test_first_save_preserves_output_created_by_another_writer(tmp_path, monkeypatch):
+    out = tmp_path / "shared.json"
+    scanner = Scanner(two_token_config(), result_file=str(out))
+
+    def open_after_other_writer(path, mode, *, encoding):
+        out.write_text("other writer's results", encoding="utf-8")
+        return open(path, mode, encoding=encoding)
+
+    monkeypatch.setattr("ApiInstructor.open", open_after_other_writer, raising=False)
+
+    with pytest.raises(RuntimeError, match="pre-existing output file"):
+        scanner.save_results([])
+
+    assert out.read_text(encoding="utf-8") == "other writer's results"
+
+
 def test_run_tolerates_corrupt_progress_file(tmp_path):
     config = two_token_config()
     out = tmp_path / "out.json"
