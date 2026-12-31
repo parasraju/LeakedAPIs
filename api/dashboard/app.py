@@ -1,4 +1,5 @@
 import logging
+import sqlite3
 import sys
 import threading
 import time
@@ -10,7 +11,7 @@ import requests
 from flask import Flask, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
-from api.db import REDACTED_VALUE, is_redacted_value
+from api.db import REDACTED_VALUE, is_redacted_value, sanitize_text
 
 logger = logging.getLogger(__name__)
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -34,6 +35,11 @@ _scan_tokens = None
 _rate_cache = {"core": {}, "search": {}, "updated": 0}
 
 
+def _redact_activity(rows):
+    secrets = _db.known_secrets
+    return [{**row, "message": sanitize_text(row["message"], secrets)} for row in rows]
+
+
 @app.route("/")
 def index():
     return render_template("dashboard.html")
@@ -41,12 +47,22 @@ def index():
 
 @app.route("/api/stats")
 def stats():
-    return jsonify(_db.get_stats())
+    result = _db.get_stats()
+    result["recent_activity"] = _redact_activity(result["recent_activity"])
+    return jsonify(result)
 
 
 @app.route("/api/keys")
 def keys():
-    return jsonify(_db.get_keys(limit=500))
+    rows = _db.get_keys(limit=500)
+    result = []
+    for row in rows:
+        secrets = (row.get("key"),)
+        metadata = {**row, "key": REDACTED_VALUE}
+        result.append(
+            {field: sanitize_text(value, secrets) for field, value in metadata.items()}
+        )
+    return jsonify(result)
 
 
 @app.route("/api/keys/revalidate", methods=["POST"])
@@ -72,8 +88,8 @@ def revalidate():
             continue
         try:
             valid = validator(raw_key)
-        except Exception as e:
-            logger.exception("Validator crashed for %s: %s", k["service"], e)
+        except Exception:  # noqa: BLE001 - keep checking other records if a validator crashes
+            logger.warning("Validator crashed during revalidation")
             valid = False
         # always update DB so invalid -> valid and valid -> invalid both persist
         _db.add_key(
@@ -116,14 +132,14 @@ def clear_invalid():
         count = _db.clear_invalid_keys()
         _db.add_activity(f"Cleared {count} invalid keys", "warning")
         return jsonify({"cleared": count})
-    except Exception as e:
-        logger.exception("clear_invalid failed: %s", e)
-        return jsonify({"error": f"Clear failed: {e}"}), 500
+    except sqlite3.Error:
+        logger.warning("Could not clear invalid records")
+        return jsonify({"error": "Could not clear invalid records"}), 500
 
 
 @app.route("/api/activity")
 def activity():
-    return jsonify(_db.get_activity(limit=200))
+    return jsonify(_redact_activity(_db.get_activity(limit=200)))
 
 
 @app.route("/api/providers")
@@ -252,7 +268,7 @@ def rate_limit():
             )
 
     except requests.RequestException:
-        logger.exception("Failed to fetch GitHub rate limit")
+        logger.warning("Failed to fetch GitHub rate limit")
 
     return jsonify(_rate_cache)
 
@@ -333,7 +349,7 @@ def _start_scan(tokens, max_pages=0):
                             )
 
                     except requests.RequestException:
-                        logger.exception("Failed to fetch GitHub rate limit")
+                        logger.warning("Failed to fetch GitHub rate limit")
 
                     for _ in range(60):
                         if _stop_event and _stop_event.is_set():
@@ -345,15 +361,15 @@ def _start_scan(tokens, max_pages=0):
             try:
                 scanner.search_github = search_with_status
                 scanner.run()
-            except (requests.RequestException, OSError) as e:
-                _db.add_activity(f"Scan error: {e}", "error")
+            except (requests.RequestException, OSError):
+                _db.add_activity("Scan stopped after a request or file error", "error")
                 _scanner_status["running"] = False
                 _scanner_status["progress"] = "Error"
             else:
                 _scanner_status["running"] = False
                 _scanner_status["progress"] = "Idle"
-        except Exception:
-            logger.exception("Scan thread crashed")
+        except Exception:  # noqa: BLE001 - report the thread failure without exception text
+            logger.error("Scan thread crashed")
             _db.add_activity("Scan thread crashed", "error")
             _scanner_status["running"] = False
             _scanner_status["progress"] = "Error"
@@ -415,19 +431,23 @@ def report_key():
     path = (data.get("path", "") or "").strip()
     token = (data.get("token", "") or "").strip()
 
-    if not all([owner, repo, key, token]):
-        return jsonify({"error": "Missing required fields (owner, repo, key, token)"}), 400
+    if not all([owner, repo, token]):
+        return jsonify({"error": "Missing required fields (owner, repo, token)"}), 400
 
     if "/" in owner or ".." in owner or "/" in repo or ".." in repo:
         return jsonify({"error": "Invalid owner or repo"}), 400
 
     repo_full = f"{owner}/{repo}"
+    secrets = _db.known_secrets + (key, token)
+    service = sanitize_text(service, secrets)
+    path = sanitize_text(path, secrets)
+    file_url = sanitize_text(file_url, secrets)
     title = f"Exposed {service} API key found in repository"
     body = (
         f"A **{service}** API key was found exposed in this repository.\n\n"
         f"- **File:** `{path or 'unknown'}`\n"
         f"- **File URL:** {file_url or 'N/A'}\n"
-        f"- **Key (masked):** `{key[:12]}...{key[-6:]}`\n"
+        f"- **Credential:** `{REDACTED_VALUE}`\n"
         f"\n---\n*This issue was automatically created by API Instructor scanner.*\n"
         f"*Please rotate/revoke the exposed key immediately.*"
     )
@@ -443,25 +463,24 @@ def report_key():
             timeout=15,
         )
         if r.status_code in (200, 201):
-            issue_url = r.json().get("html_url", "")
+            issue_url = sanitize_text(r.json().get("html_url", ""), secrets)
             _db.add_activity(f"Reported {service} key in {repo_full}: {issue_url}", "warning")
             return jsonify({"status": "created", "url": issue_url})
-        else:
-            return jsonify({"error": f"GitHub API error: {r.status_code} {r.text[:200]}"}), 500
-    except requests.RequestException as e:
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"error": f"GitHub rejected the report (HTTP {r.status_code})"}), 500
+    except requests.RequestException:
+        return jsonify({"error": "Could not submit the report to GitHub"}), 500
 
 
 @app.errorhandler(500)
 def handle_internal_error(e):
-    return jsonify({"error": "Internal server error: " + str(e)}), 500
+    return jsonify({"error": "Internal server error"}), 500
 
 
 @app.errorhandler(Exception)
 def handle_uncaught(e):
     if isinstance(e, HTTPException):
         return e
-    return jsonify({"error": "Unhandled exception: " + str(e)}), 500
+    return handle_internal_error(e)
 
 
 def start_dashboard(db, host="127.0.0.1", port=5000, tokens=None):

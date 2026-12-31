@@ -82,6 +82,137 @@ def test_report_key_rejects_path_traversal(client):
     assert r.status_code == 400
 
 
+def test_keys_and_activity_redact_raw_credential_values(dash_app, client):
+    marker = "DEMO_ONLY_NOT_A_KEY_999"
+    db = dash_app._db
+    db.add_key("FIXTURE_ALREADY_REDACTED", "OpenAI", True, repo="owner/clean")
+    db._conn.execute(
+        "INSERT INTO keys (record_id, key, service, repo, path) VALUES (?, ?, ?, ?, ?)",
+        ("rec_fixture", marker, "OpenAI", "owner/demo", f"cfg/{marker}"),
+    )
+    db._conn.execute(
+        "INSERT INTO activity_log (message, level) VALUES (?, ?)",
+        (f"VALID OpenAI key: {marker[:12]}...{marker[-6:]} in owner/demo", "success"),
+    )
+    db._conn.commit()
+
+    keys_resp = client.get("/api/keys")
+    assert keys_resp.status_code == 200
+    rows = {row["repo"]: row for row in keys_resp.get_json()}
+    assert rows["owner/demo"]["service"] == "OpenAI"
+    assert rows["owner/demo"]["path"] == f"cfg/{REDACTED_VALUE}"
+    assert rows["owner/demo"]["key"] == rows["owner/clean"]["key"] == REDACTED_VALUE
+
+    act_resp = client.get("/api/activity")
+    stats_resp = client.get("/api/stats")
+    assert act_resp.status_code == 200
+    assert stats_resp.status_code == 200
+    message = f"VALID OpenAI key: {REDACTED_VALUE} in owner/demo"
+    assert act_resp.get_json()[0]["message"] == message
+    assert stats_resp.get_json()["recent_activity"][0]["message"] == message
+    for response in (keys_resp, act_resp, stats_resp):
+        text = response.get_data(as_text=True)
+        assert marker not in text
+        assert marker[:12] not in text
+        assert marker[-6:] not in text
+
+
+def test_dashboard_html_has_no_raw_key_copy_or_reveal_controls(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    html = r.get_data(as_text=True)
+    assert "navigator.clipboard.writeText('${k.key}')" not in html
+    assert "data-key=" not in html
+    assert "dataset.key" not in html
+
+
+def test_report_uses_metadata_without_a_credential(dash_app, client, monkeypatch):
+    marker = "DEMO_REPORT_METADATA_MARKER_123"
+    dash_app._db.add_key(marker, "OpenAI", True, repo="owner/demo")
+    token = "FICTIONAL_REPORT_TOKEN"
+    submitted = []
+
+    class CreatedReport:
+        status_code = 201
+
+        def json(self):
+            return {"html_url": "https://github.com/owner/demo/issues/1"}
+
+    def create_report(url, *, headers, json, timeout):
+        assert headers["Authorization"] == f"token {token}"
+        submitted.append(json)
+        return CreatedReport()
+
+    monkeypatch.setattr(dash_app.requests, "post", create_report)
+    response = client.post(
+        "/api/keys/report",
+        json={
+            "owner": "owner",
+            "repo": "demo",
+            "service": "OpenAI",
+            "path": "cfg/demo.py",
+            "file_url": f"https://github.com/owner/demo/blob/main/cfg/demo.py?token={marker}",
+            "token": token,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["status"] == "created"
+    assert len(submitted) == 1
+    body = submitted[0]["body"]
+    assert "cfg/demo.py" in body
+    assert f"Credential:** `{REDACTED_VALUE}`" in body
+    assert marker[:12] not in body
+    assert marker[-6:] not in body
+    assert token not in body
+
+
+@pytest.mark.parametrize("request_failed", [False, True])
+def test_report_error_hides_upstream_details(dash_app, client, monkeypatch, request_failed):
+    marker = "DEMO_UPSTREAM_ERROR_MARKER_456"
+
+    class RejectedReport:
+        status_code = 422
+        text = marker
+
+    def fail_report(*args, **kwargs):
+        if request_failed:
+            raise dash_app.requests.RequestException(f"Upstream included {marker}")
+        return RejectedReport()
+
+    monkeypatch.setattr(dash_app.requests, "post", fail_report)
+    response = client.post(
+        "/api/keys/report",
+        json={"owner": "owner", "repo": "demo", "token": "FICTIONAL_REPORT_TOKEN"},
+    )
+    assert response.status_code == 500
+    assert marker not in response.get_data(as_text=True)
+
+
+def test_revalidate_omits_credential_from_warning_logs(dash_app, client, monkeypatch, caplog):
+    import api.validators as validators_mod
+
+    marker = "DEMO_VALIDATOR_ERROR_MARKER_303"
+    db = dash_app._db
+    db._conn.executemany(
+        "INSERT INTO keys (record_id, key, service) VALUES (?, ?, ?)",
+        [("rec_unknown", marker, "Unknown"), ("rec_crash", marker, "Crash")],
+    )
+    db._conn.commit()
+
+    def fail_validator(value):
+        raise RuntimeError(f"Validator received {value}")
+
+    monkeypatch.setitem(validators_mod.VALIDATORS, "Crash", fail_validator)
+    response = client.post("/api/keys/revalidate")
+
+    assert response.status_code == 200
+    assert "No validator" in caplog.text
+    assert "Validator crashed" in caplog.text
+    assert marker[:12] not in caplog.text
+    assert marker[-6:] not in caplog.text
+
+
 def test_revalidate_skips_redacted_records_without_validator_calls_or_changes(
     dash_app, client, monkeypatch
 ):
