@@ -1,6 +1,7 @@
 import hashlib
 import importlib
 import json
+import logging
 import re
 from pathlib import Path
 
@@ -396,6 +397,7 @@ def test_uncaught_dashboard_exception_returns_generic_500_without_marker(
         raise RuntimeError(f"Simulated internal failure: {marker}")
 
     monkeypatch.setattr(dash_app._db, "get_stats", boom)
+    caplog.set_level(logging.DEBUG)
 
     response = client.get("/api/stats")
     assert response.status_code == 500
