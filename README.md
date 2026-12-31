@@ -1,110 +1,38 @@
-# API Instructor
+# API Instructor (LeakedAPIs)
 
-<p align="center">
-  <img alt="API Instructor" src="assets/banner.svg" width="720">
-</p>
+A Python command-line application with a Flask dashboard for investigating accidental credential exposure in environments you own or have explicit authorization to assess.
 
-<p align="center">Scan GitHub for exposed API keys with a live dashboard.</p>
+**Winter of Code Social (WOCS):** Our contribution scope is defensive: protect sensitive values in reports, prevent accidental exposure in development, improve documentation, and make testing safe and reproducible. The existing application includes network-capable features; contributors do not need real credentials or live network scans to work on WOCS issues.
 
-<p align="center">
-  <a href="https://github.com/parasraju/LeakedAPIs"><img alt="Top language is Python" src="https://img.shields.io/github/languages/top/parasraju/LeakedAPIs"></a>
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/parasraju/LeakedAPIs"></a>
-  <a href="https://flask.palletsprojects.com/"><img alt="Requires Flask 3.0.0 or newer" src="https://img.shields.io/badge/Flask-%3E%3D3.0.0-000000?logo=flask&logoColor=white"></a>
-</p>
+## Getting started
 
-## Why
+- Python 3 and Git
+- Dependencies listed in [requirements.txt](requirements.txt)
+- A local virtual environment is recommended.
 
-`scan` searches GitHub for strings that match known API key patterns and writes each hit to SQLite. `dashboard` reads that file and serves it in Flask.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the issue and pull request workflow, and the AI assistance policy. Use fictional test data and offline tests; never provide actual credentials to the application or a test merely to verify a contribution.
 
-## Screenshot
+## Contribute through WOCS
 
-<p align="center">
-  <img alt="Terminal output of python main.py --help" src="assets/cli-help.svg" width="680">
-</p>
+1. Browse [open issues](https://github.com/parasraju/LeakedAPIs/issues?q=is%3Aissue%20is%3Aopen).
+2. Read the acceptance criteria, explain your proposed approach in your own words, and wait for a maintainer to assign you.
+3. Make a focused change in your fork, test it with synthetic data, and open a pull request.
+4. A human maintainer reviews your work and applies the appropriate WOCS labels before merging.
 
-The image is the stdout of `python main.py --help`. The window title is the command that produced it.
+| Difficulty | WOCS points for eligible merged PRs |
+| --- | ---: |
+| Level 1 | 2 |
+| Level 2 | 5 |
+| Level 3 | 11 |
 
-## Install
+Points are subject to program rules.
 
-```bash
-pip install -r requirements.txt
-```
+Following the defensive improvements? You can optionally star the repository. Starring is never required for issue assignment, contribution credit, or participation.
 
-## Usage
+## Security and responsible use
 
-### Scan
-
-`scan` requires at least one GitHub personal access token.
-
-```bash
-python main.py scan -t <github_token>
-```
-
-| Flag | Description |
-| --- | --- |
-| `-t`, `--tokens` | GitHub personal access tokens. Required. |
-| `-o`, `--output` | SQLite database path. Default is `found_keys.db`. |
-| `-s`, `--services` | Service names to scan for. Default is all of them. |
-| `--max-pages` | Maximum pages per query. Default is 50. |
-| `--delay` | Seconds between requests. Default is 3.0. |
-
-### Dashboard
-
-Start the dashboard on the default host.
-
-```bash
-python main.py dashboard --port 5000
-```
-
-Open http://127.0.0.1:5000.
-
-Pass `-t` when the dashboard should scan in the background.
-
-```bash
-python main.py dashboard -t <github_token> --port 5000
-```
-
-| Flag | Description |
-| --- | --- |
-| `--port` | Dashboard port. Default is 5000. |
-| `--host` | Dashboard host. Default is `127.0.0.1`. |
-| `-t`, `--tokens` | GitHub tokens for a background scan. |
-| `-o`, `--output` | SQLite database path. Default is `found_keys.db`. |
-| `-s`, `--services` | Service names to scan for. |
-| `--max-pages` | Maximum pages per query. Default is 20. |
-| `--delay` | Seconds between requests. Default is 5.0. |
-
-### Providers, keys, and models
-
-These commands read the local provider registry. The reference is [Provider reference](docs/PROVIDERS.md).
-
-```bash
-python main.py providers
-python main.py keys
-python main.py validate openai
-python main.py validate
-python main.py models
-python main.py models --alias deepseek:reasoner
-python main.py models --discover groq
-```
-
-`keys` prints configured keys with the secret masked. `validate` checks one provider, or every configured provider when you omit the name. It uses `--key` when you pass one, and the provider environment variable otherwise. `models --discover` calls the provider and needs that provider's API key in the environment.
-
-`python migrate.py` copies a legacy `found_keys.json` file into SQLite.
-
-## Features
-
-- `scan` stores matches in `found_keys.db`.
-- `dashboard` serves those matches on `127.0.0.1:5000`.
-- `providers`, `keys`, `models`, and `validate` inspect the local provider registry.
-- `services` prints the names the GitHub scanner matches.
-
-`python main.py services` prints these names:
-
-OpenAI, HuggingFace, Anthropic, Stripe, GitHub, GoogleGemini, TelegramBot, DiscordBot, SendGrid, GitLab, Notion, Linear, Mailgun, Mapbox, SlackBot, AWSKey, Pinecone, Supabase, Firebase, Cloudflare, Sentry, Twilio, OpenRouter, xAI, DeepSeek, Groq, TogetherAI, Cerebras, Replicate, Perplexity.
-
-Dashboard routes are `/api/providers`, `/api/models`, `/api/keys/status`, `/api/health`, `/api/validate/<provider>` (POST), and `/api/models/discover` (POST).
+Do not search for, validate, collect, use, or share someone else's credentials. Work with owned or explicitly authorized material and clearly fake test fixtures. If you discover an actual secret, stop and notify its owner privately so they can revoke or rotate it. See the [security reporting policy](SECURITY.md).
 
 ## License
 
-The project software is licensed under the [MIT License](LICENSE).
+[MIT](LICENSE).
