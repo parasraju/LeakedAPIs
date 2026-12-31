@@ -8,6 +8,16 @@ from pathlib import Path
 
 REDACTED_VALUE = "[REDACTED]"
 
+ALLOWED_JSON_RECORD_FIELDS = (
+    "type",
+    "valid",
+    "file_url",
+    "repo",
+    "owner",
+    "repo_url",
+    "path",
+)
+
 _ALREADY_REDACTED_LITERALS = frozenset({"[redacted]", "<redacted>", "redacted", "not configured"})
 _MASK_ONLY_RE = re.compile(r"(?:\*{3,}|•+)")
 _VALUE_TOKEN = r"(?:\[REDACTED\]|<REDACTED>|[^\s\"'`,;}\]]+)"
@@ -59,6 +69,34 @@ def sanitize_url(url: str) -> str:
         lambda m: _replace_if_raw(m.group(1), m.group(2)),
         url,
     )
+
+
+def minimize_json_record(entry: dict) -> dict:
+    """Return a new JSON record with only allowlisted metadata, a fresh ID, and redacted key."""
+    key_val = entry.get("key")
+    secrets = (
+        (key_val,)
+        if isinstance(key_val, str) and key_val.strip() and not _is_redacted(key_val)
+        else ()
+    )
+    minimized: dict = {
+        "record_id": generate_record_id(),
+        "key": REDACTED_VALUE,
+    }
+    for field in ALLOWED_JSON_RECORD_FIELDS:
+        if field not in entry:
+            continue
+        value = entry[field]
+        if field == "valid":
+            if isinstance(value, bool):
+                minimized[field] = value
+            continue
+        if not isinstance(value, str):
+            continue
+        if field in ("file_url", "repo_url"):
+            value = sanitize_url(value)
+        minimized[field] = sanitize_text(value, secrets)
+    return minimized
 
 
 def sanitize_text(text: str, known_secrets: tuple[str, ...] = ()) -> str:
@@ -250,17 +288,24 @@ class Database:
         path: str = "",
     ) -> bool:
         now = datetime.now(timezone.utc).isoformat()
-        safe_file_url = sanitize_url(file_url)
-        safe_repo_url = sanitize_url(repo_url)
-        severity = self._severity(service, valid, path)
-        cluster = self._cluster_id(service, repo, path)
-        content_h = hashlib.md5(f"{repo}:{path}".encode()).hexdigest()[:12] if repo else ""
+        trackable = bool(key and key.strip()) and not _is_redacted(key)
+        secrets = (key,) if trackable else ()
+        safe_service = sanitize_text(service, secrets)
+        safe_file_url = sanitize_text(sanitize_url(file_url), secrets)
+        safe_repo = sanitize_text(repo, secrets)
+        safe_owner = sanitize_text(owner, secrets)
+        safe_repo_url = sanitize_text(sanitize_url(repo_url), secrets)
+        safe_path = sanitize_text(path, secrets)
+        severity = self._severity(safe_service, valid, safe_path)
+        cluster = self._cluster_id(safe_service, safe_repo, safe_path)
+        content_h = (
+            hashlib.md5(f"{safe_repo}:{safe_path}".encode()).hexdigest()[:12]
+            if safe_repo
+            else ""
+        )
 
         with self._lock:
-            trackable = bool(key and key.strip()) and not _is_redacted(key)
             if trackable:
-                safe_file_url = sanitize_text(safe_file_url, (key,))
-                safe_repo_url = sanitize_text(safe_repo_url, (key,))
                 self._known_secrets.add(key)
                 if key in self._blocked_keys:
                     return False
@@ -274,7 +319,7 @@ class Database:
                     UPDATE keys
                     SET last_seen=?, checked_at=?, valid=?, severity=?, cluster_id=?,
                         content_hash=?, file_url=?, repo=?, owner=?, repo_url=?, path=?,
-                        key=?
+                        service=?, key=?
                     WHERE record_id=?
                     """,
                     (
@@ -285,10 +330,11 @@ class Database:
                         cluster,
                         content_h,
                         safe_file_url,
-                        repo,
-                        owner,
+                        safe_repo,
+                        safe_owner,
                         safe_repo_url,
-                        path,
+                        safe_path,
+                        safe_service,
                         REDACTED_VALUE,
                         existing_id,
                     ),
@@ -305,12 +351,12 @@ class Database:
                     (
                         record_id,
                         REDACTED_VALUE,
-                        service,
+                        safe_service,
                         safe_file_url,
-                        repo,
-                        owner,
+                        safe_repo,
+                        safe_owner,
                         safe_repo_url,
-                        path,
+                        safe_path,
                         int(valid),
                         severity,
                         cluster,

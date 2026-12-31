@@ -56,12 +56,7 @@ def migrate(db_path: str = "found_keys.db", json_path: str = "found_keys.json") 
         count = 0
         with db:
             for entry in data:
-                raw_rid = entry.get("record_id")
-                record_id = (
-                    raw_rid.strip()
-                    if isinstance(raw_rid, str) and raw_rid.strip()
-                    else generate_record_id()
-                )
+                record_id = generate_record_id()
                 key_val = entry.get("key")
                 secrets = (
                     (key_val,)
@@ -70,11 +65,29 @@ def migrate(db_path: str = "found_keys.db", json_path: str = "found_keys.json") 
                     and not is_redacted_value(key_val)
                     else ()
                 )
+                raw_service = entry.get("type")
+                raw_file_url = entry.get("file_url")
+                raw_repo = entry.get("repo")
+                raw_owner = entry.get("owner")
+                raw_repo_url = entry.get("repo_url")
+                raw_path = entry.get("path")
+                safe_service = sanitize_text(
+                    raw_service if isinstance(raw_service, str) and raw_service else "?", secrets
+                )
                 safe_file_url = sanitize_text(
-                    sanitize_url(entry.get("file_url", "")), secrets
+                    sanitize_url(raw_file_url if isinstance(raw_file_url, str) else ""), secrets
+                )
+                safe_repo = sanitize_text(
+                    raw_repo if isinstance(raw_repo, str) else "", secrets
+                )
+                safe_owner = sanitize_text(
+                    raw_owner if isinstance(raw_owner, str) else "", secrets
                 )
                 safe_repo_url = sanitize_text(
-                    sanitize_url(entry.get("repo_url", "")), secrets
+                    sanitize_url(raw_repo_url if isinstance(raw_repo_url, str) else ""), secrets
+                )
+                safe_path = sanitize_text(
+                    raw_path if isinstance(raw_path, str) else "", secrets
                 )
                 try:
                     db.execute(
@@ -84,12 +97,12 @@ def migrate(db_path: str = "found_keys.db", json_path: str = "found_keys.json") 
                         (
                             record_id,
                             REDACTED_VALUE,
-                            entry.get("type", "?"),
+                            safe_service,
                             safe_file_url,
-                            entry.get("repo", ""),
-                            entry.get("owner", ""),
+                            safe_repo,
+                            safe_owner,
                             safe_repo_url,
-                            entry.get("path", ""),
+                            safe_path,
                             1 if entry.get("valid") else 0,
                         ),
                     )

@@ -192,10 +192,10 @@ def test_whitespace_key_and_url_path_secret_are_handled_safely(tmp_path):
         "ServicePath",
         True,
         file_url=f"https://github.com/acme/demo/blob/main/{MARKER_ALPHA}/cfg.py",
-        repo="acme/demo",
-        owner="acme",
+        repo=f"acme/{MARKER_ALPHA}",
+        owner=f"owner-{MARKER_ALPHA}",
         repo_url=f"https://github.com/acme/{MARKER_ALPHA}",
-        path="cfg.py",
+        path=f"secrets/{MARKER_ALPHA}.env",
     ) is True
 
     rows = db.get_keys(service="ServicePath")
@@ -203,6 +203,9 @@ def test_whitespace_key_and_url_path_secret_are_handled_safely(tmp_path):
     assert rows[0]["key"] == REDACTED_VALUE
     assert rows[0]["file_url"] == f"https://github.com/acme/demo/blob/main/{REDACTED_VALUE}/cfg.py"
     assert rows[0]["repo_url"] == f"https://github.com/acme/{REDACTED_VALUE}"
+    assert rows[0]["repo"] == f"acme/{REDACTED_VALUE}"
+    assert rows[0]["owner"] == f"owner-{REDACTED_VALUE}"
+    assert rows[0]["path"] == f"secrets/{REDACTED_VALUE}.env"
 
     ws_rows = db.get_keys(service="ServiceSpace")
     assert len(ws_rows) == 2

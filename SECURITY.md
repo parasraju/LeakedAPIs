@@ -18,17 +18,19 @@ Stop testing. If you own the credential, revoke or rotate it with its issuer and
 
 New local records created by `Database` (`api/db.py`), `Scanner.save_results` (`ApiInstructor.py`), and manual `migrate.py` runs use a minimized format:
 
-- Each row in `keys` is assigned a unique, opaque `record_id` (`rec_<uuid4 hex>`) that is **not** derived from any credential value. The `UNIQUE` constraint is on `record_id`, not `key`, so multiple redacted records with overlapping metadata can coexist without colliding.
+- Each row in `keys` and each entry written by `Scanner.save_results()` is assigned a freshly generated, opaque `record_id` (`rec_<uuid4 hex>`) that is **not** derived from any credential value. Any imported or external `record_id` is ignored. The `UNIQUE` constraint is on `record_id`, not `key`, so multiple redacted records with overlapping metadata can coexist without colliding.
+- JSON output written by `Scanner.save_results()` uses an explicit allowlist (`type`, `valid`, `file_url`, `repo`, `owner`, `repo_url`, `path`) plus internally generated `record_id` and fixed `"key": "[REDACTED]"`; arbitrary extra fields are dropped without mutating caller objects.
 - The `key` column and JSON `"key"` field store only the fixed placeholder `[REDACTED]`. Raw credentials are kept only in memory when needed for an active run's deduplication, blocking, or validation, and are never persisted to SQLite tables, sidecars (`-wal`, `-shm`, `-journal`), JSON outputs, or local logs.
-- Non-sensitive metadata is preserved: `service`/`type`, `owner`, `repo`, `path`, URLs with sensitive query parameters and embedded secret path segments redacted, `valid`, `severity`, `cluster_id` (derived only from `service`/`repo`/`path`), `content_hash`, and timestamps.
+- Non-sensitive metadata is preserved: `service`/`type`, `owner`, `repo`, `path`, URLs with sensitive query parameters and embedded secret path segments redacted, `valid`, `severity`, `cluster_id` (derived only from sanitized `service`/`repo`/`path`), `content_hash`, and timestamps. Allowed string fields are also scrubbed of any known raw secret value before persistence.
 - Local `activity_log`, `scan_log`, and `scan_progress` writes are scrubbed before persistence so known secrets, preview snippets, credential assignments, and sensitive URL query parameters are replaced with `[REDACTED]`.
 
 ### Compatibility with legacy local data
 
 Older databases used `key TEXT NOT NULL UNIQUE` and could retain raw credential values in `keys`, `blocked_keys`, or `activity_log`, and older `found_keys.json` files retained raw `"key"` values.
 
-- This project does **not** automatically read, export, transform, or delete existing user databases or JSON files.
-- Point new runs at a fresh database path (for example `--output found_keys_minimized.db`). Calling `Database.initialize()` or `migrate.py` on a legacy database whose `keys` table lacks `record_id` raises a `RuntimeError` without reading rows, altering the schema, or creating `-wal`/`-shm` sidecar files.
+- This project does **not** automatically read, load, export, transform, overwrite, or delete existing user databases or JSON files.
+- `Scanner` does not automatically load pre-existing `found_keys.json` files into memory during initialization or scanning, and `Scanner.save_results()` raises a `RuntimeError` rather than overwriting a pre-existing output file it did not create.
+- Point new runs at a fresh database path (for example `--output found_keys_minimized.db`) and a fresh JSON path. Calling `Database.initialize()` or `migrate.py` on a legacy database whose `keys` table lacks `record_id` raises a `RuntimeError` without reading rows, altering the schema, or creating `-wal`/`-shm` sidecar files.
 - In-memory deduplication/blocking (`key_exists`, `is_blocked`) applies to the current process only; restarting starts with an empty in-memory set rather than persisting raw secrets on disk.
 
 ### Safe, owner-controlled manual cleanup

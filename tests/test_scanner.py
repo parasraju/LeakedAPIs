@@ -189,9 +189,11 @@ def test_scan_text_results_finds_issue_keys(tmp_path, no_network_validators):
 
 def test_save_results_writes_json_and_db(tmp_path):
     import json
+    import re
 
-    from api.db import REDACTED_VALUE
+    from api.db import ALLOWED_JSON_RECORD_FIELDS, REDACTED_VALUE
 
+    rec_id_re = re.compile(r"^rec_[0-9a-f]{32}$")
     config = two_token_config()
     db = Database(str(tmp_path / "scan.db"))
     db.initialize()
@@ -199,69 +201,148 @@ def test_save_results_writes_json_and_db(tmp_path):
     scanner = Scanner(config, db=db, result_file=str(out))
     marker_a = "DEMO_SAVE_MARKER_ALPHA_11"
     marker_b = "SYNTH_SAVE_MARKER_BETA_22"
+    imported_id = "FAKE_IMPORTED_ID_MARKER_123"
+    extra_marker = "DEMO_ARBITRARY_EXTRA_99"
     records = [
         {
+            "record_id": imported_id,
             "key": marker_a,
             "type": "OpenAI",
             "valid": True,
-            "repo": "acme/demo",
+            "repo": f"acme/{marker_a}",
+            "owner": "acme",
+            "path": f"cfg/{marker_a}.env",
             "file_url": f"https://github.com/acme/demo/blob/main/{marker_a}/a.py?token={marker_a}",
             "repo_url": f"https://github.com/acme/{marker_a}",
+            "raw_secret": extra_marker,
+            "snippet": f"secret={extra_marker}",
+            "authorization": f"Bearer {extra_marker}",
+            "extra_debug_note": extra_marker,
         },
-        {"key": marker_b, "type": "OpenAI", "valid": False, "repo": "acme/demo"},
+        {
+            "record_id": imported_id,
+            "key": marker_b,
+            "type": "OpenAI",
+            "valid": False,
+            "repo": {"nested": extra_marker},
+            "path": [extra_marker],
+            "raw_secret": extra_marker,
+        },
     ]
 
     scanner.save_results(records)
 
     assert out.exists()
     raw_json = out.read_text(encoding="utf-8")
-    assert marker_a not in raw_json
-    assert marker_b not in raw_json
+    for marker in (marker_a, marker_b, imported_id, extra_marker):
+        assert marker not in raw_json
     saved = json.loads(raw_json)
     assert len(saved) == 2
     assert {r["key"] for r in saved} == {REDACTED_VALUE}
     assert len({r["record_id"] for r in saved}) == 2
+    allowed_keys = set(ALLOWED_JSON_RECORD_FIELDS) | {"record_id", "key"}
+    for entry in saved:
+        assert rec_id_re.match(entry["record_id"])
+        assert set(entry.keys()) <= allowed_keys
+    assert "repo" not in saved[1]
+    assert "path" not in saved[1]
     assert (
         saved[0]["file_url"]
         == f"https://github.com/acme/demo/blob/main/{REDACTED_VALUE}/a.py?token={REDACTED_VALUE}"
     )
     assert saved[0]["repo_url"] == f"https://github.com/acme/{REDACTED_VALUE}"
+    assert saved[0]["repo"] == f"acme/{REDACTED_VALUE}"
+    assert saved[0]["path"] == f"cfg/{REDACTED_VALUE}.env"
+    assert saved[0]["owner"] == "acme"
     # Caller's in-memory records were not mutated.
     assert records[0]["key"] == marker_a
+    assert records[0]["record_id"] == imported_id
+    assert records[0]["raw_secret"] == extra_marker
+
+    # Same Scanner instance may update its own newly created minimized output file.
+    scanner.save_results(records)
+    assert len(json.loads(out.read_text(encoding="utf-8"))) == 2
+
     assert db.key_exists(marker_a)
     assert db.key_exists(marker_b)
-    raw_db = (tmp_path / "scan.db").read_bytes()
-    assert marker_a.encode() not in raw_db
-    assert marker_b.encode() not in raw_db
+    db._conn.execute("PRAGMA wal_checkpoint(FULL)")
     db.close()
+    for path in tmp_path.iterdir():
+        if path.is_file() and path.name.startswith("scan.db"):
+            raw = path.read_bytes()
+            for marker in (marker_a, marker_b, imported_id, extra_marker):
+                assert marker.encode() not in raw
 
 
-def test_save_results_swallows_serialization_error(tmp_path):
-    config = two_token_config()
-    db = Database(str(tmp_path / "scan.db"))
-    db.initialize()
-    scanner = Scanner(config, db=db, result_file=str(tmp_path / "out.json"))
+def test_save_results_swallows_serialization_error(tmp_path, monkeypatch):
+    import ApiInstructor
 
-    class Unserializable:
-        pass
-
-    scanner.save_results(
-        [{"key": "sk-x", "type": "OpenAI", "valid": True, "extra": Unserializable()}]
-    )
-    assert db.key_exists("sk-x")
-
-
-def test_run_loads_previous_results(tmp_path):
     config = two_token_config()
     db = Database(str(tmp_path / "scan.db"))
     db.initialize()
     out = tmp_path / "out.json"
-    out.write_text('[{"key": "sk-1", "type": "OpenAI", "valid": true}]', encoding="utf-8")
-
     scanner = Scanner(config, db=db, result_file=str(out))
 
-    assert scanner._load_previous_results() == [{"key": "sk-1", "type": "OpenAI", "valid": True}]
-    assert scanner.existing_keys == {"sk-1"}
+    def boom(*args, **kwargs):
+        raise TypeError("not serializable")
+
+    monkeypatch.setattr(ApiInstructor.json, "dumps", boom)
+
+    scanner.save_results(
+        [{"key": "DEMO_SERIALIZE_MARKER_1", "type": "OpenAI", "valid": True, "extra": object()}]
+    )
+    assert db.key_exists("DEMO_SERIALIZE_MARKER_1")
+    assert not out.exists()
+    db.close()
+
+
+def test_legacy_json_is_not_auto_loaded_or_overwritten(tmp_path):
+    import hashlib
+    import json
+
+    config = two_token_config()
+    db = Database(str(tmp_path / "scan.db"))
+    db.initialize()
+    legacy_marker = "DEMO_LEGACY_JSON_MARKER_777"
+    legacy_id = "LEGACY_IMPORTED_ID_888"
+    legacy_file = tmp_path / "found_keys.json"
+    legacy_file.write_text(
+        json.dumps(
+            [
+                {
+                    "record_id": legacy_id,
+                    "key": legacy_marker,
+                    "type": "OpenAI",
+                    "valid": True,
+                    "raw_secret": legacy_marker,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    before_hash = hashlib.sha256(legacy_file.read_bytes()).hexdigest()
+    before_files = sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("found_keys"))
+
+    scanner = Scanner(config, db=db, result_file=str(legacy_file))
+    assert scanner.existing_keys == set()
+    assert scanner._load_previous_results() == []
+    assert scanner.existing_keys == set()
+    assert legacy_marker not in scanner.existing_keys
+
+    with pytest.raises(RuntimeError, match="pre-existing output file"):
+        scanner.save_results([{"key": "DEMO_NEW_MARKER_1", "type": "OpenAI", "valid": False}])
+
+    assert hashlib.sha256(legacy_file.read_bytes()).hexdigest() == before_hash
+    after_files = sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("found_keys"))
+    assert after_files == before_files
+
+    # Writing to a fresh output path succeeds without touching the legacy file.
+    fresh_file = tmp_path / "fresh_output.json"
+    fresh_scanner = Scanner(config, db=db, result_file=str(fresh_file))
+    fresh_scanner.save_results([{"key": "DEMO_NEW_MARKER_2", "type": "OpenAI", "valid": False}])
+    assert fresh_file.exists()
+    assert hashlib.sha256(legacy_file.read_bytes()).hexdigest() == before_hash
+    db.close()
 
 
 def test_run_tolerates_corrupt_progress_file(tmp_path):
@@ -272,3 +353,4 @@ def test_run_tolerates_corrupt_progress_file(tmp_path):
     scanner = Scanner(config, result_file=str(out))
 
     assert scanner._load_previous_results() == []
+    assert out.read_text(encoding="utf-8") == "{not valid json"

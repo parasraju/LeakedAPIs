@@ -16,8 +16,7 @@ import requests
 
 from api.db import (
     REDACTED_VALUE,
-    generate_record_id,
-    is_redacted_value,
+    minimize_json_record,
     sanitize_text,
     sanitize_url,
 )
@@ -130,6 +129,8 @@ class Scanner:
         self._content_hashes: set[str] = set()
         self._saved_keys: set[str] = set()
         self._empty_pages_streak = 0
+        self._owns_result_file = False
+        self._owned_result_path: Path | None = None
 
     def get_headers(self) -> dict[str, str]:
         return {"Authorization": f"token {self.config.current_token}"}
@@ -452,54 +453,41 @@ class Scanner:
         return found
 
     def save_results(self, results: list[dict]) -> None:
-        minimized_results = []
-        for entry in results:
-            minimized = dict(entry)
-            raw_rid = minimized.get("record_id")
-            minimized["record_id"] = (
-                raw_rid.strip()
-                if isinstance(raw_rid, str) and raw_rid.strip()
-                else generate_record_id()
+        target_path = Path(self.result_file).resolve()
+        if self.result_file.exists() and (
+            not self._owns_result_file or self._owned_result_path != target_path
+        ):
+            raise RuntimeError(
+                f"Refusing to overwrite pre-existing output file '{self.result_file}'. "
+                "Use a fresh output path instead of overwriting a legacy JSON file; "
+                "see SECURITY.md for owner-controlled manual cleanup steps."
             )
-            key_val = entry.get("key")
-            secrets = (
-                (key_val,)
-                if isinstance(key_val, str)
-                and key_val.strip()
-                and not is_redacted_value(key_val)
-                else ()
-            )
-            minimized["key"] = REDACTED_VALUE
-            if "file_url" in minimized and isinstance(minimized["file_url"], str):
-                minimized["file_url"] = sanitize_text(
-                    sanitize_url(minimized["file_url"]), secrets
-                )
-            if "repo_url" in minimized and isinstance(minimized["repo_url"], str):
-                minimized["repo_url"] = sanitize_text(
-                    sanitize_url(minimized["repo_url"]), secrets
-                )
-            minimized_results.append(minimized)
+        minimized_results = [minimize_json_record(entry) for entry in results]
         try:
+            payload = json.dumps(minimized_results, indent=2)
             with open(self.result_file, "w", encoding="utf-8") as f:
-                json.dump(minimized_results, f, indent=2)
+                f.write(payload)
         except (OSError, TypeError) as e:
             logger.exception("Error saving results to %s: %s", self.result_file, e)
         else:
+            self._owns_result_file = True
+            self._owned_result_path = target_path
             logger.info("Results saved to %s", self.result_file)
         if self.db:
-            for r in results:
-                if r["key"] in self._saved_keys:
+            for r, minimized in zip(results, minimized_results):
+                raw_key = r.get("key")
+                if raw_key in self._saved_keys:
                     continue
-                self._saved_keys.add(r["key"])
+                self._saved_keys.add(raw_key)
                 self.db.add_key(
-                    key=r["key"],
-                    service=r["type"],
-                    valid=r["valid"],
-                    file_url=r.get("file_url", ""),
-                    repo=r.get("repo", ""),
-                    owner=r.get("owner", ""),
-                    repo_url=r.get("repo_url", ""),
-                    path=r.get("path", ""),
+                    key=raw_key,
+                    service=minimized.get("type", ""),
+                    valid=minimized.get("valid", False),
+                    file_url=minimized.get("file_url", ""),
+                    repo=minimized.get("repo", ""),
+                    owner=minimized.get("owner", ""),
+                    repo_url=minimized.get("repo_url", ""),
+                    path=minimized.get("path", ""),
                 )
 
     def _stop_scan(self, query_index: int, page: int, query: str, progress_prefix: str) -> None:
@@ -596,24 +584,17 @@ class Scanner:
         return 1
 
     def _load_previous_results(self) -> list[dict]:
+        """Do not automatically read pre-existing or legacy JSON files into memory."""
         self.existing_keys = set()
-        if not self.result_file.exists():
-            return []
-        try:
-            with open(self.result_file, "r", encoding="utf-8") as f:
-                results = json.load(f)
-            self.existing_keys = {
-                entry["key"]
-                for entry in results
-                if entry.get("key") and entry["key"] != REDACTED_VALUE
-            }
-            return results
-        except (OSError, json.JSONDecodeError) as e:
-            logger.warning("Could not load previous results: %s", e)
-            return []
+        if self.result_file.exists():
+            logger.info(
+                "Skipping automatic load of pre-existing output file %s; see SECURITY.md.",
+                self.result_file,
+            )
+        return []
 
     def run(self) -> None:
-        all_found = self._load_previous_results()
+        all_found: list[dict] = []
 
         self._run_queries(self.queries, self.search_github, self.scan_results, "", all_found)
         if not self.stop_event or not self.stop_event.is_set():

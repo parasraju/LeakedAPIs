@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import sqlite3
 
 import pytest
@@ -7,24 +8,39 @@ import pytest
 from api.db import REDACTED_VALUE
 from migrate import migrate
 
+_REC_ID_RE = re.compile(r"^rec_[0-9a-f]{32}$")
+
 
 def test_migrate_imports_minimized_keys_without_modifying_source(tmp_path):
     marker_one = "DEMO_MIGRATE_MARKER_101"
     marker_two = "SYNTH_MIGRATE_MARKER_202"
+    imported_id_marker = "FAKE_IMPORTED_ID_MARKER_123"
+    extra_marker = "DEMO_EXTRA_FIELD_MARKER_303"
     json_path = tmp_path / "found_keys.json"
     json_path.write_text(
         json.dumps(
             [
                 {
-                    "record_id": "   ",
+                    "record_id": imported_id_marker,
                     "key": marker_one,
                     "type": "OpenAI",
                     "file_url": f"https://github.com/o/r/{marker_one}?token={marker_one}",
                     "repo_url": f"https://github.com/o/{marker_one}",
-                    "repo": "o/r",
+                    "repo": f"o/{marker_one}",
+                    "owner": "o",
+                    "path": f"cfg/{marker_one}.env",
                     "valid": True,
+                    "raw_secret": extra_marker,
+                    "snippet": f"Authorization: Bearer {extra_marker}",
+                    "extra_debug_note": extra_marker,
                 },
-                {"record_id": 12345, "key": marker_two},
+                {
+                    "record_id": imported_id_marker,
+                    "key": marker_two,
+                    "repo": {"nested": extra_marker},
+                    "path": [extra_marker],
+                    "raw_secret": extra_marker,
+                },
             ]
         ),
         encoding="utf-8",
@@ -35,28 +51,50 @@ def test_migrate_imports_minimized_keys_without_modifying_source(tmp_path):
     migrate(str(db_path), str(json_path))
 
     conn = sqlite3.connect(str(db_path))
+    col_names = [col[1] for col in conn.execute("PRAGMA table_info(keys)").fetchall()]
+    assert col_names == [
+        "id",
+        "record_id",
+        "key",
+        "service",
+        "file_url",
+        "repo",
+        "owner",
+        "repo_url",
+        "path",
+        "valid",
+        "checked_at",
+        "first_seen",
+        "last_seen",
+    ]
     rows = conn.execute(
-        "SELECT record_id, key, service, file_url, repo_url, valid FROM keys ORDER BY id"
+        "SELECT record_id, key, service, file_url, repo_url, repo, owner, path, valid "
+        "FROM keys ORDER BY id"
     ).fetchall()
     assert len(rows) == 2
     assert rows[0][0] != rows[1][0]
-    assert rows[0][0].startswith("rec_")
-    assert rows[1][0].startswith("rec_")
+    assert _REC_ID_RE.match(rows[0][0])
+    assert _REC_ID_RE.match(rows[1][0])
     assert rows[0][1:] == (
         REDACTED_VALUE,
         "OpenAI",
         f"https://github.com/o/r/{REDACTED_VALUE}?token={REDACTED_VALUE}",
         f"https://github.com/o/{REDACTED_VALUE}",
+        f"o/{REDACTED_VALUE}",
+        "o",
+        f"cfg/{REDACTED_VALUE}.env",
         1,
     )
-    assert rows[1][1:] == (REDACTED_VALUE, "?", "", "", 0)
+    assert rows[1][1:] == (REDACTED_VALUE, "?", "", "", "", "", "", 0)
     activity = conn.execute("SELECT message FROM activity_log").fetchall()
     assert "Migrated 2 keys" in activity[0][0]
     conn.close()
 
-    raw_db_bytes = db_path.read_bytes()
-    assert marker_one.encode() not in raw_db_bytes
-    assert marker_two.encode() not in raw_db_bytes
+    for path in tmp_path.iterdir():
+        if path.is_file() and path.name.startswith("migrated.db"):
+            raw = path.read_bytes()
+            for marker in (marker_one, marker_two, imported_id_marker, extra_marker):
+                assert marker.encode() not in raw
     assert hashlib.sha256(json_path.read_bytes()).hexdigest() == before_hash
 
 
