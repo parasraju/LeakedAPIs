@@ -1,0 +1,67 @@
+"""Offline unit tests for the loopback-only dashboard binding boundary."""
+
+from __future__ import annotations
+
+import importlib
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+
+@pytest.fixture
+def dash_module():
+    return importlib.import_module("api.dashboard.app")
+
+
+@pytest.mark.parametrize(
+    ("raw_host", "expected"),
+    [
+        ("127.0.0.1", "127.0.0.1"),
+        ("127.0.0.2", "127.0.0.2"),
+        ("::1", "::1"),
+        ("[::1]", "::1"),
+        ("localhost", "localhost"),
+        ("LOCALHOST", "localhost"),
+        ("localhost.", "localhost"),
+    ],
+)
+def test_start_dashboard_allows_loopback_hosts(dash_module, raw_host: str, expected: str) -> None:
+    fake_db = MagicMock()
+    with patch.object(dash_module.app, "run") as mock_run:
+        dash_module.start_dashboard(fake_db, host=raw_host, port=5055, tokens=None)
+    mock_run.assert_called_once_with(host=expected, port=5055, debug=False, use_reloader=False)
+
+
+def test_start_dashboard_defaults_to_ipv4_loopback(dash_module) -> None:
+    fake_db = MagicMock()
+    with patch.object(dash_module.app, "run") as mock_run:
+        dash_module.start_dashboard(fake_db)
+    mock_run.assert_called_once_with(host="127.0.0.1", port=5000, debug=False, use_reloader=False)
+
+
+@pytest.mark.parametrize(
+    "bad_host",
+    [
+        "0.0.0.0",
+        "::",
+        "[::]",
+        "*",
+        "192.0.2.1",
+        "10.0.0.1",
+        "example.com",
+        "127.0.0.1:5000",
+        "",
+        "   ",
+        None,
+    ],
+)
+def test_start_dashboard_rejects_non_loopback_hosts_before_startup(dash_module, bad_host) -> None:
+    fake_db = MagicMock()
+    with (
+        patch.object(dash_module.app, "run") as mock_run,
+        patch.object(dash_module, "_start_scan") as mock_scan,
+    ):
+        with pytest.raises(ValueError, match="loopback"):
+            dash_module.start_dashboard(fake_db, host=bad_host, port=5000, tokens=["DEMO_ONLY_NOT_A_KEY"])
+    mock_run.assert_not_called()
+    mock_scan.assert_not_called()

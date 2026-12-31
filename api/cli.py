@@ -57,7 +57,11 @@ def parse_args(argv=None):
         help="SQLite database path (default: found_keys.db)",
     )
     dash.add_argument("--port", type=int, default=5000, help="Dashboard port (default: 5000)")
-    dash.add_argument("--host", default="127.0.0.1", help="Dashboard host (default: 127.0.0.1)")
+    dash.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Loopback-only dashboard host (default: 127.0.0.1; remote access is unsupported)",
+    )
     dash.add_argument(
         "-t",
         "--tokens",

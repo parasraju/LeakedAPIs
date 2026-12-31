@@ -1,3 +1,4 @@
+import ipaddress
 import logging
 import sqlite3
 import sys
@@ -483,13 +484,43 @@ def handle_uncaught(e):
     return handle_internal_error(e)
 
 
+def validate_loopback_host(host) -> str:
+    """Permit only loopback binding addresses for the local dashboard."""
+    if not isinstance(host, str):
+        raise ValueError(
+            "Dashboard binding is restricted to loopback addresses (127.0.0.1, ::1, or localhost)."
+        )
+    candidate = host.strip()
+    if not candidate:
+        raise ValueError(
+            "Dashboard binding is restricted to loopback addresses (127.0.0.1, ::1, or localhost)."
+        )
+    if candidate.startswith("[") and candidate.endswith("]"):
+        candidate = candidate[1:-1]
+    lowered = candidate.lower().rstrip(".")
+    if lowered == "localhost":
+        return "localhost"
+    try:
+        addr = ipaddress.ip_address(candidate)
+    except ValueError as exc:
+        raise ValueError(
+            "Dashboard binding is restricted to loopback addresses (127.0.0.1, ::1, or localhost)."
+        ) from exc
+    if not addr.is_loopback:
+        raise ValueError(
+            "Dashboard binding is restricted to loopback addresses (127.0.0.1, ::1, or localhost)."
+        )
+    return str(addr)
+
+
 def start_dashboard(db, host="127.0.0.1", port=5000, tokens=None):
+    validated_host = validate_loopback_host(host)
     global _db
     _db = db
     _scanner_status["progress"] = "Idle"
-    logger.info("Dashboard: http://%s:%s", host, port)
+    logger.info("Dashboard: http://%s:%s", validated_host, port)
     if tokens:
         _start_scan(tokens)
         logger.info("Auto-starting scan from last saved position...")
     logger.info("Press Ctrl+C to stop.")
-    app.run(host=host, port=port, debug=False, use_reloader=False)
+    app.run(host=validated_host, port=port, debug=False, use_reloader=False)
