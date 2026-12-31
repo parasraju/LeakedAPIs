@@ -14,6 +14,13 @@ from pathlib import Path
 
 import requests
 
+from api.db import (
+    REDACTED_VALUE,
+    generate_record_id,
+    is_redacted_value,
+    sanitize_text,
+    sanitize_url,
+)
 from api.patterns import (
     CODE_QUERIES,
     COMMIT_QUERIES,
@@ -246,12 +253,11 @@ class Scanner:
                     if self.db and self.db.is_blocked(key):
                         continue
                     logger.info(
-                        "Found %s key (%s...%s) in %s: %s",
+                        "Found %s key (%s) in %s: %s",
                         name,
-                        key[:12],
-                        key[-6:],
+                        REDACTED_VALUE,
                         source,
-                        url,
+                        sanitize_text(sanitize_url(url), (key,) if key else ()),
                     )
                     valid = self.check_api_key(key, name)
                     status = "Valid" if valid else "Not Valid"
@@ -352,7 +358,7 @@ class Scanner:
                 if key in self.bloom:
                     continue
                 valid = VALIDATORS.get(name, _accept_any)(key)
-                logger.info("  Found %s key: %s...%s", name, key[:12], key[-6:])
+                logger.info("  Found %s key: %s", name, REDACTED_VALUE)
                 if self.db:
                     self.db.add_key(
                         key=key,
@@ -366,7 +372,7 @@ class Scanner:
                     )
                     label = "VALID" if valid else "Invalid"
                     self.db.add_activity(
-                        f"{label} {name} key: {key[:12]}...{key[-6:]} in {repo}",
+                        f"{label} {name} key: {REDACTED_VALUE} in {repo}",
                         "success" if valid else "warning",
                     )
                 self.bloom.add(key)
@@ -446,9 +452,36 @@ class Scanner:
         return found
 
     def save_results(self, results: list[dict]) -> None:
+        minimized_results = []
+        for entry in results:
+            minimized = dict(entry)
+            raw_rid = minimized.get("record_id")
+            minimized["record_id"] = (
+                raw_rid.strip()
+                if isinstance(raw_rid, str) and raw_rid.strip()
+                else generate_record_id()
+            )
+            key_val = entry.get("key")
+            secrets = (
+                (key_val,)
+                if isinstance(key_val, str)
+                and key_val.strip()
+                and not is_redacted_value(key_val)
+                else ()
+            )
+            minimized["key"] = REDACTED_VALUE
+            if "file_url" in minimized and isinstance(minimized["file_url"], str):
+                minimized["file_url"] = sanitize_text(
+                    sanitize_url(minimized["file_url"]), secrets
+                )
+            if "repo_url" in minimized and isinstance(minimized["repo_url"], str):
+                minimized["repo_url"] = sanitize_text(
+                    sanitize_url(minimized["repo_url"]), secrets
+                )
+            minimized_results.append(minimized)
         try:
             with open(self.result_file, "w", encoding="utf-8") as f:
-                json.dump(results, f, indent=2)
+                json.dump(minimized_results, f, indent=2)
         except (OSError, TypeError) as e:
             logger.exception("Error saving results to %s: %s", self.result_file, e)
         else:
@@ -569,7 +602,11 @@ class Scanner:
         try:
             with open(self.result_file, "r", encoding="utf-8") as f:
                 results = json.load(f)
-            self.existing_keys = {entry["key"] for entry in results}
+            self.existing_keys = {
+                entry["key"]
+                for entry in results
+                if entry.get("key") and entry["key"] != REDACTED_VALUE
+            }
             return results
         except (OSError, json.JSONDecodeError) as e:
             logger.warning("Could not load previous results: %s", e)

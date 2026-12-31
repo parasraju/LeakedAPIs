@@ -1,8 +1,125 @@
 import hashlib
+import re
 import sqlite3
 import threading
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+
+REDACTED_VALUE = "[REDACTED]"
+
+_ALREADY_REDACTED_LITERALS = frozenset({"[redacted]", "<redacted>", "redacted", "not configured"})
+_MASK_ONLY_RE = re.compile(r"(?:\*{3,}|•+)")
+_VALUE_TOKEN = r"(?:\[REDACTED\]|<REDACTED>|[^\s\"'`,;}\]]+)"
+
+_ASSIGNMENT_RE = re.compile(
+    r"(?i)"
+    r"(\b(?:api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|"
+    r"access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|"
+    r"password|passwd|secret|token|key)(?:\s*\(masked\))?\s*[:=]\s*)"
+    rf"([\"'`]?)({_VALUE_TOKEN})(\2)"
+)
+_AUTH_SCHEME_RE = re.compile(
+    rf"(?i)(\b(?:authorization\s*:\s*(?:bearer|token)|bearer)\s+)({_VALUE_TOKEN})"
+)
+_RECHECK_PREVIEW_RE = re.compile(rf"(?i)(\(re-check\)\s+)({_VALUE_TOKEN})")
+_URL_SECRET_PARAM_RE = re.compile(
+    r"(?i)([?&](?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|"
+    r"token|key|secret|password|sig|signature)=)(\[REDACTED\]|<REDACTED>|[^&#\s]+)"
+)
+
+
+def generate_record_id() -> str:
+    """Return an opaque, non-sensitive record ID not derived from any secret."""
+    return f"rec_{uuid.uuid4().hex}"
+
+
+def _is_redacted(value: str) -> bool:
+    stripped = value.strip()
+    if not stripped:
+        return False
+    if stripped.lower() in _ALREADY_REDACTED_LITERALS:
+        return True
+    if _MASK_ONLY_RE.fullmatch(stripped):
+        return True
+    return "••••" in stripped
+
+
+def _replace_if_raw(prefix: str, value: str, suffix: str = "") -> str:
+    if not value or _is_redacted(value):
+        return f"{prefix}{value}{suffix}"
+    return f"{prefix}{REDACTED_VALUE}{suffix}"
+
+
+def sanitize_url(url: str) -> str:
+    """Redact sensitive query parameter values from a URL while preserving path metadata."""
+    if not url or not isinstance(url, str):
+        return url
+    return _URL_SECRET_PARAM_RE.sub(
+        lambda m: _replace_if_raw(m.group(1), m.group(2)),
+        url,
+    )
+
+
+def sanitize_text(text: str, known_secrets: tuple[str, ...] = ()) -> str:
+    """Scrub known secret values, previews, and credential assignments from local log text."""
+    if not text or not isinstance(text, str):
+        return text
+
+    result = text
+    for secret in sorted(
+        {s for s in known_secrets if s and not _is_redacted(s)},
+        key=len,
+        reverse=True,
+    ):
+        if secret in result:
+            result = result.replace(secret, REDACTED_VALUE)
+        if len(secret) > 12:
+            preview_full = f"{secret[:12]}...{secret[-6:]}"
+            if preview_full in result:
+                result = result.replace(preview_full, REDACTED_VALUE)
+            preview_head = f"{secret[:12]}..."
+            if preview_head in result:
+                result = result.replace(preview_head, REDACTED_VALUE)
+
+    result = _URL_SECRET_PARAM_RE.sub(
+        lambda m: _replace_if_raw(m.group(1), m.group(2)),
+        result,
+    )
+    result = _RECHECK_PREVIEW_RE.sub(
+        lambda m: _replace_if_raw(m.group(1), m.group(2)),
+        result,
+    )
+    result = _ASSIGNMENT_RE.sub(
+        lambda m: _replace_if_raw(f"{m.group(1)}{m.group(2)}", m.group(3), m.group(4)),
+        result,
+    )
+    result = _AUTH_SCHEME_RE.sub(
+        lambda m: _replace_if_raw(m.group(1), m.group(2)),
+        result,
+    )
+    return result
+
+
+def is_redacted_value(value: str) -> bool:
+    """Return True when ``value`` is already a recognized redaction placeholder."""
+    return _is_redacted(value)
+
+
+def ensure_minimized_schema_compatible(conn: sqlite3.Connection) -> None:
+    """Fail fast without mutating a legacy ``keys`` table that lacks ``record_id``."""
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='keys'"
+    ).fetchone()
+    if row is None:
+        return
+    columns = {col[1] for col in conn.execute("PRAGMA table_info(keys)").fetchall()}
+    if "record_id" not in columns:
+        raise RuntimeError(
+            "Legacy database schema detected ('keys' table lacks 'record_id'). "
+            "Use a fresh database path instead of opening or migrating into a legacy file; "
+            "see SECURITY.md for owner-controlled manual cleanup steps."
+        )
 
 
 class Database:
@@ -10,16 +127,23 @@ class Database:
         self.db_path = Path(db_path)
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._lock = threading.Lock()
+        # In-memory-only deduplication/block tracking; raw secrets are never written to disk.
+        self._seen_keys: dict[str, str] = {}
+        self._blocked_keys: set[str] = set()
+        self._known_secrets: set[str] = set()
 
     def initialize(self):
         with self._lock:
+            # Check metadata only BEFORE enabling WAL or running DDL so legacy DBs stay untouched.
+            ensure_minimized_schema_compatible(self._conn)
+            self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript("""
             CREATE TABLE IF NOT EXISTS keys (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                key         TEXT NOT NULL UNIQUE,
+                record_id   TEXT NOT NULL UNIQUE,
+                key         TEXT NOT NULL DEFAULT '[REDACTED]',
                 service     TEXT NOT NULL,
                 file_url    TEXT,
                 repo        TEXT,
@@ -48,9 +172,9 @@ class Database:
                 created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
 
-            CREATE INDEX IF NOT EXISTS idx_keys_service  ON keys(service);
-            CREATE INDEX IF NOT EXISTS idx_keys_valid    ON keys(valid);
-            CREATE INDEX IF NOT EXISTS idx_keys_key      ON keys(key);
+            CREATE INDEX IF NOT EXISTS idx_keys_service   ON keys(service);
+            CREATE INDEX IF NOT EXISTS idx_keys_valid     ON keys(valid);
+            CREATE INDEX IF NOT EXISTS idx_keys_record_id ON keys(record_id);
             CREATE TABLE IF NOT EXISTS scan_progress (
                 id              INTEGER PRIMARY KEY AUTOINCREMENT,
                 query_index     INTEGER NOT NULL DEFAULT 0,
@@ -61,37 +185,42 @@ class Database:
 
             CREATE INDEX IF NOT EXISTS idx_activity_time ON activity_log(created_at);
             CREATE TABLE IF NOT EXISTS blocked_keys (
-                key         TEXT PRIMARY KEY,
+                record_id   TEXT PRIMARY KEY,
                 blocked_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
             -- severity and cluster for Phase 3/4, add column if missing (idempotent)
             CREATE TABLE IF NOT EXISTS _migrate_check (id INTEGER);
             """)
             self._conn.commit()
-            # add severity column if not exists (for existing DBs)
-            try:
-                self._conn.execute("ALTER TABLE keys ADD COLUMN severity TEXT DEFAULT 'low'")
-            except Exception:
-                pass
-            try:
-                self._conn.execute("ALTER TABLE keys ADD COLUMN cluster_id TEXT")
-            except Exception:
-                pass
-            try:
-                self._conn.execute("ALTER TABLE keys ADD COLUMN content_hash TEXT")
-            except Exception:
-                pass
+            for ddl in (
+                "ALTER TABLE keys ADD COLUMN severity TEXT DEFAULT 'low'",
+                "ALTER TABLE keys ADD COLUMN cluster_id TEXT",
+                "ALTER TABLE keys ADD COLUMN content_hash TEXT",
+            ):
+                try:
+                    self._conn.execute(ddl)
+                except sqlite3.OperationalError:
+                    # Column already exists.
+                    continue
             self._conn.commit()
 
     def is_blocked(self, key: str) -> bool:
         with self._lock:
-            row = self._conn.execute("SELECT 1 FROM blocked_keys WHERE key=?", (key,)).fetchone()
-            return row is not None
+            return bool(key) and key in self._blocked_keys
 
     def _severity(self, service: str, valid: bool, path: str) -> str:
         if not valid:
             return "low"
-        critical = {"OpenAI", "Stripe", "AWSKey", "GitHub", "SlackBot", "Pinecone", "Supabase", "Firebase"}
+        critical = {
+            "OpenAI",
+            "Stripe",
+            "AWSKey",
+            "GitHub",
+            "SlackBot",
+            "Pinecone",
+            "Supabase",
+            "Firebase",
+        }
         high = {"Anthropic", "GoogleGemini", "SendGrid", "GitLab", "Cloudflare", "Twilio"}
         pl = path.lower()
         is_env = ".env" in pl or "credentials" in pl or "secret" in pl
@@ -103,9 +232,11 @@ class Database:
             return "high"
         return "medium"
 
-    def _cluster_id(self, key: str) -> str:
-        # SimHash lite: hash of normalized key prefix + service
-        return hashlib.md5(key[:16].encode()).hexdigest()[:8]
+    def _cluster_id(self, service: str, repo: str, path: str) -> str:
+        # Derive cluster metadata strictly from non-sensitive location/service fields.
+        if not (service or repo or path):
+            return ""
+        return hashlib.sha256(f"{service}:{repo}:{path}".encode()).hexdigest()[:8]
 
     def add_key(
         self,
@@ -119,53 +250,84 @@ class Database:
         path: str = "",
     ) -> bool:
         now = datetime.now(timezone.utc).isoformat()
+        safe_file_url = sanitize_url(file_url)
+        safe_repo_url = sanitize_url(repo_url)
         severity = self._severity(service, valid, path)
-        cluster = self._cluster_id(key)
+        cluster = self._cluster_id(service, repo, path)
         content_h = hashlib.md5(f"{repo}:{path}".encode()).hexdigest()[:12] if repo else ""
+
         with self._lock:
-            # check inside lock to avoid race with clear_invalid_keys
-            row = self._conn.execute("SELECT 1 FROM blocked_keys WHERE key=?", (key,)).fetchone()
-            if row is not None:
-                return False
-            self._conn.execute(
-                """
-                INSERT OR IGNORE INTO keys
-                (key, service, file_url, repo, owner, repo_url, path,
-                 valid, severity, cluster_id, content_hash, first_seen, last_seen, checked_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-                (
-                    key,
-                    service,
-                    file_url,
-                    repo,
-                    owner,
-                    repo_url,
-                    path,
-                    int(valid),
-                    severity,
-                    cluster,
-                    content_h,
-                    now,
-                    now,
-                    now,
-                ),
-            )
-            self._conn.execute(
-                """
-                UPDATE keys SET last_seen=?, checked_at=?, valid=?, severity=?, cluster_id=?, content_hash=?, file_url=?, repo=?,
-                                owner=?, repo_url=?, path=?
-                WHERE key=?
-            """,
-                (now, now, int(valid), severity, cluster, content_h, file_url, repo, owner, repo_url, path, key),
-            )
+            trackable = bool(key and key.strip()) and not _is_redacted(key)
+            if trackable:
+                safe_file_url = sanitize_text(safe_file_url, (key,))
+                safe_repo_url = sanitize_text(safe_repo_url, (key,))
+                self._known_secrets.add(key)
+                if key in self._blocked_keys:
+                    return False
+                existing_id = self._seen_keys.get(key)
+            else:
+                existing_id = None
+
+            if existing_id is not None:
+                self._conn.execute(
+                    """
+                    UPDATE keys
+                    SET last_seen=?, checked_at=?, valid=?, severity=?, cluster_id=?,
+                        content_hash=?, file_url=?, repo=?, owner=?, repo_url=?, path=?,
+                        key=?
+                    WHERE record_id=?
+                    """,
+                    (
+                        now,
+                        now,
+                        int(valid),
+                        severity,
+                        cluster,
+                        content_h,
+                        safe_file_url,
+                        repo,
+                        owner,
+                        safe_repo_url,
+                        path,
+                        REDACTED_VALUE,
+                        existing_id,
+                    ),
+                )
+            else:
+                record_id = generate_record_id()
+                self._conn.execute(
+                    """
+                    INSERT INTO keys
+                    (record_id, key, service, file_url, repo, owner, repo_url, path,
+                     valid, severity, cluster_id, content_hash, first_seen, last_seen, checked_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        record_id,
+                        REDACTED_VALUE,
+                        service,
+                        safe_file_url,
+                        repo,
+                        owner,
+                        safe_repo_url,
+                        path,
+                        int(valid),
+                        severity,
+                        cluster,
+                        content_h,
+                        now,
+                        now,
+                        now,
+                    ),
+                )
+                if trackable:
+                    self._seen_keys[key] = record_id
             self._conn.commit()
             return True
 
     def key_exists(self, key: str) -> bool:
         with self._lock:
-            row = self._conn.execute("SELECT 1 FROM keys WHERE key=?", (key,)).fetchone()
-            return row is not None
+            return bool(key) and key in self._seen_keys
 
     def get_keys(
         self, service: str | None = None, valid_only: bool = False, limit: int = 200
@@ -185,17 +347,19 @@ class Database:
 
     def log_scan(self, query: str, page: int, items_returned: int, keys_found: int):
         with self._lock:
+            safe_query = sanitize_text(query, tuple(self._known_secrets))
             self._conn.execute(
                 "INSERT INTO scan_log (query, page, items_returned, keys_found) VALUES (?, ?, ?, ?)",
-                (query, page, items_returned, keys_found),
+                (safe_query, page, items_returned, keys_found),
             )
             self._conn.commit()
 
     def add_activity(self, message: str, level: str = "info"):
         with self._lock:
+            safe_message = sanitize_text(message, tuple(self._known_secrets))
             self._conn.execute(
                 "INSERT INTO activity_log (message, level) VALUES (?, ?)",
-                (message, level),
+                (safe_message, level),
             )
             self._conn.commit()
 
@@ -227,10 +391,11 @@ class Database:
 
     def save_progress(self, query_index: int, page: int, query_text: str = ""):
         with self._lock:
+            safe_query_text = sanitize_text(query_text, tuple(self._known_secrets))
             self._conn.execute("DELETE FROM scan_progress")
             self._conn.execute(
                 "INSERT INTO scan_progress (query_index, page, query_text) VALUES (?, ?, ?)",
-                (query_index, page, query_text),
+                (query_index, page, safe_query_text),
             )
             self._conn.commit()
 
@@ -254,13 +419,18 @@ class Database:
 
     def clear_invalid_keys(self) -> int:
         with self._lock:
-            rows = self._conn.execute("SELECT key FROM keys WHERE valid=0").fetchall()
-            keys = [r["key"] for r in rows]
-            if keys:
+            rows = self._conn.execute("SELECT record_id FROM keys WHERE valid=0").fetchall()
+            record_ids = [r["record_id"] for r in rows if r["record_id"]]
+            if record_ids:
                 self._conn.executemany(
-                    "INSERT OR IGNORE INTO blocked_keys (key) VALUES (?)",
-                    [(k,) for k in keys],
+                    "INSERT OR IGNORE INTO blocked_keys (record_id) VALUES (?)",
+                    [(rid,) for rid in record_ids],
                 )
+                id_set = set(record_ids)
+                for raw_key, rid in list(self._seen_keys.items()):
+                    if rid in id_set:
+                        self._blocked_keys.add(raw_key)
+                        del self._seen_keys[raw_key]
             cur = self._conn.execute("DELETE FROM keys WHERE valid=0")
             count = cur.rowcount
             self._conn.commit()
@@ -268,4 +438,7 @@ class Database:
 
     def close(self):
         with self._lock:
+            self._seen_keys.clear()
+            self._blocked_keys.clear()
+            self._known_secrets.clear()
             self._conn.close()

@@ -129,3 +129,47 @@ def test_run_stops_when_event_set(tmp_path):
     scanner.run()
     assert db._conn.execute("SELECT COUNT(*) FROM scan_log").fetchone()[0] == 0
     db.close()
+
+
+def test_cli_scan_results_logs_and_persists_redacted_only(tmp_path, caplog):
+    from api.db import REDACTED_VALUE
+
+    db, scanner = make_scanner(tmp_path, ["token-a"])
+    synthetic_key = "sk-12345678901234567890abcdefABCD"
+    scanner.get_file_content = lambda item: f"export const KEY='{synthetic_key}';"
+    scanner.validate_key = lambda api_key, service: True
+    results = {
+        "items": [
+            {
+                "html_url": "https://github.com/acme/demo/blob/main/config.js",
+                "path": "config.js",
+                "repository": {
+                    "full_name": "acme/demo",
+                    "owner": {"login": "acme"},
+                    "html_url": "https://github.com/acme/demo",
+                },
+            }
+        ]
+    }
+
+    with caplog.at_level("INFO"):
+        found = scanner.scan_results(results)
+
+    assert found == 1
+    assert synthetic_key not in caplog.text
+    assert synthetic_key[:12] not in caplog.text
+    assert REDACTED_VALUE in caplog.text
+    messages = [r["message"] for r in db.get_activity()]
+    assert all(synthetic_key not in m and synthetic_key[:12] not in m for m in messages)
+    assert any(REDACTED_VALUE in m and "acme/demo" in m for m in messages)
+    rows = db.get_keys()
+    assert len(rows) == 1
+    assert rows[0]["key"] == REDACTED_VALUE
+    db._conn.execute("PRAGMA wal_checkpoint(FULL)")
+    db.close()
+
+    for path in tmp_path.iterdir():
+        if path.is_file() and path.name.startswith("test.db"):
+            raw = path.read_bytes()
+            assert synthetic_key.encode() not in raw
+            assert synthetic_key[:12].encode() not in raw

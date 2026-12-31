@@ -1,15 +1,26 @@
-"""One-off migration of the legacy ``found_keys.json`` into SQLite."""
+"""Manual one-off migration of legacy ``found_keys.json`` into minimized SQLite records."""
 
 import json
 import logging
 import sqlite3
 from pathlib import Path
 
+from api.db import (
+    REDACTED_VALUE,
+    ensure_minimized_schema_compatible,
+    generate_record_id,
+    is_redacted_value,
+    sanitize_text,
+    sanitize_url,
+)
+
 logger = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS keys (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id TEXT NOT NULL UNIQUE,
+    key TEXT NOT NULL DEFAULT '[REDACTED]',
     service TEXT NOT NULL, file_url TEXT, repo TEXT, owner TEXT,
     repo_url TEXT, path TEXT, valid INTEGER NOT NULL DEFAULT 0,
     checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -31,6 +42,7 @@ CREATE TABLE IF NOT EXISTS activity_log (
 def migrate(db_path: str = "found_keys.db", json_path: str = "found_keys.json") -> None:
     db = sqlite3.connect(db_path)
     try:
+        ensure_minimized_schema_compatible(db)
         with db:
             db.executescript(SCHEMA)
 
@@ -44,24 +56,45 @@ def migrate(db_path: str = "found_keys.db", json_path: str = "found_keys.json") 
         count = 0
         with db:
             for entry in data:
+                raw_rid = entry.get("record_id")
+                record_id = (
+                    raw_rid.strip()
+                    if isinstance(raw_rid, str) and raw_rid.strip()
+                    else generate_record_id()
+                )
+                key_val = entry.get("key")
+                secrets = (
+                    (key_val,)
+                    if isinstance(key_val, str)
+                    and key_val.strip()
+                    and not is_redacted_value(key_val)
+                    else ()
+                )
+                safe_file_url = sanitize_text(
+                    sanitize_url(entry.get("file_url", "")), secrets
+                )
+                safe_repo_url = sanitize_text(
+                    sanitize_url(entry.get("repo_url", "")), secrets
+                )
                 try:
                     db.execute(
                         """INSERT OR IGNORE INTO keys
-                        (key, service, file_url, repo, owner, repo_url, path, valid)
-                        VALUES (?,?,?,?,?,?,?,?)""",
+                        (record_id, key, service, file_url, repo, owner, repo_url, path, valid)
+                        VALUES (?,?,?,?,?,?,?,?,?)""",
                         (
-                            entry.get("key", ""),
+                            record_id,
+                            REDACTED_VALUE,
                             entry.get("type", "?"),
-                            entry.get("file_url", ""),
+                            safe_file_url,
                             entry.get("repo", ""),
                             entry.get("owner", ""),
-                            entry.get("repo_url", ""),
+                            safe_repo_url,
                             entry.get("path", ""),
                             1 if entry.get("valid") else 0,
                         ),
                     )
                 except sqlite3.Error as e:
-                    logger.warning("Skipping malformed entry %r: %s", entry.get("key"), e)
+                    logger.warning("Skipping malformed entry %s: %s", REDACTED_VALUE, e)
                     continue
                 count += 1
             db.execute(

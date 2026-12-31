@@ -188,16 +188,52 @@ def test_scan_text_results_finds_issue_keys(tmp_path, no_network_validators):
 
 
 def test_save_results_writes_json_and_db(tmp_path):
+    import json
+
+    from api.db import REDACTED_VALUE
+
     config = two_token_config()
     db = Database(str(tmp_path / "scan.db"))
     db.initialize()
     out = tmp_path / "out.json"
     scanner = Scanner(config, db=db, result_file=str(out))
+    marker_a = "DEMO_SAVE_MARKER_ALPHA_11"
+    marker_b = "SYNTH_SAVE_MARKER_BETA_22"
+    records = [
+        {
+            "key": marker_a,
+            "type": "OpenAI",
+            "valid": True,
+            "repo": "acme/demo",
+            "file_url": f"https://github.com/acme/demo/blob/main/{marker_a}/a.py?token={marker_a}",
+            "repo_url": f"https://github.com/acme/{marker_a}",
+        },
+        {"key": marker_b, "type": "OpenAI", "valid": False, "repo": "acme/demo"},
+    ]
 
-    scanner.save_results([{"key": "sk-found", "type": "OpenAI", "valid": True}])
+    scanner.save_results(records)
 
     assert out.exists()
-    assert db.key_exists("sk-found")
+    raw_json = out.read_text(encoding="utf-8")
+    assert marker_a not in raw_json
+    assert marker_b not in raw_json
+    saved = json.loads(raw_json)
+    assert len(saved) == 2
+    assert {r["key"] for r in saved} == {REDACTED_VALUE}
+    assert len({r["record_id"] for r in saved}) == 2
+    assert (
+        saved[0]["file_url"]
+        == f"https://github.com/acme/demo/blob/main/{REDACTED_VALUE}/a.py?token={REDACTED_VALUE}"
+    )
+    assert saved[0]["repo_url"] == f"https://github.com/acme/{REDACTED_VALUE}"
+    # Caller's in-memory records were not mutated.
+    assert records[0]["key"] == marker_a
+    assert db.key_exists(marker_a)
+    assert db.key_exists(marker_b)
+    raw_db = (tmp_path / "scan.db").read_bytes()
+    assert marker_a.encode() not in raw_db
+    assert marker_b.encode() not in raw_db
+    db.close()
 
 
 def test_save_results_swallows_serialization_error(tmp_path):

@@ -31,7 +31,7 @@ Following the defensive improvements? You can optionally star the repository. St
 
 ## Security and responsible use
 
-Do not search for, validate, collect, use, or share someone else's credentials. Work with owned or explicitly authorized material and clearly fake test fixtures. If you discover an actual secret, stop and notify its owner privately so they can revoke or rotate it. See the [security reporting policy](SECURITY.md).
+Do not search for, validate, collect, use, or share someone else's credentials. Work with owned or explicitly authorized material and clearly fake test fixtures. If you discover an actual secret, stop and notify its owner privately so they can revoke or rotate it. See the [security reporting policy](SECURITY.md), including details on the minimized local record format and manual cleanup for legacy local data.
 
 ## License
 
