@@ -1,0 +1,65 @@
+
+name: Bug report
+description: Report a reproducible bug using fictional, non-sensitive data.
+title: "[Bug]: "
+labels: []
+assignees: []
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security warning:** If your report involves a real credential, secret, or private information, do not submit it here.
+
+        Follow the private reporting guidance in [SECURITY.md](https://github.com/parasraju/LeakedAPIs/blob/main/SECURITY.md).
+
+        Use only fictional, nonfunctional data in this public report.
+        Never include real credentials, personal data, private paths, or logs.
+
+  - type: textarea
+    id: expected_behavior
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+      placeholder: Describe the expected behavior using fictional examples.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual_behavior
+    attributes:
+      label: Actual behavior
+      description: What happened instead?
+      placeholder: Describe the observed behavior without including sensitive information.
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment and version
+      description: Include the operating system, Python version, and application version if known.
+      placeholder: "Windows 11, Python 3.x, application version"
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Synthetic reproduction steps
+      description: Provide minimal steps using fictional, nonfunctional test data only.
+      placeholder: |
+        1. Start the application with synthetic test data.
+        2. Perform the relevant action.
+        3. Describe the observed result.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: safety_acknowledgment
+    attributes:
+      label: Security acknowledgment
+      description: Confirm before submitting this public report.
+      options:
+        - label: I confirm this report contains no real credentials, private paths, logs, or personal data, and uses only fictional, nonfunctional data.
+          required: true

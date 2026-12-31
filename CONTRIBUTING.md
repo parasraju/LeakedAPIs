@@ -6,6 +6,8 @@ Welcome, WOCS contributors!
 
 Check [open WOCS issues](https://github.com/parasraju/LeakedAPIs/issues?q=is%3Aissue%20is%3Aopen%20label%3Awocs). Read its description and existing comments. On an unassigned issue, explain your approach and proposed verification in your own words, then ask to be assigned. Wait for assignment before starting. For a new bug, search existing issues and describe it using fictional data. Do not post real credentials or private data.
 
+For public bug reports, use the [bug report form](https://github.com/parasraju/LeakedAPIs/issues/new?template=bug_report.yml) and provide only fictional, nonfunctional data. If a report involves real credentials or private information, do not submit it publicly; follow the guidance in [SECURITY.md](SECURITY.md) instead.
+
 ## Local setup
 
 Fork the repository, clone your fork, and create a branch from `main`. From the project root:
