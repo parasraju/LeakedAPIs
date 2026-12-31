@@ -114,6 +114,10 @@
     </header>
 
     <main class="flex-1 p-3 lg:p-4 max-w-[1400px] w-full mx-auto flex flex-col">
+      <div id="refresh-status-banner" role="status" aria-live="polite" aria-atomic="true" class="hidden mb-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2 shrink-0">
+        <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0" aria-hidden="true"></i>
+        <span id="refresh-status-text"></span>
+      </div>
       <!-- DASHBOARD PAGE -->
       <div id="page-dashboard" class="flex flex-col gap-3 lg:gap-4">
         <!-- Scan Config - compact -->
@@ -403,9 +407,51 @@ python main.py dashboard --port 5000
       lucide.createIcons();
     }
     document.querySelectorAll('.nav-link').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();const p=a.dataset.page; if(p) showPage(p); if(window.innerWidth<1024) toggleSidebar();}));
-    async function fetchJSON(url){try{const r=await fetch(url);return await r.json();}catch{return null;}}
+    const REFRESH_PANEL_LABELS={stats:'stats',keys:'keys',activity:'activity',services:'services',status:'scan status',rate_limit:'rate limit'};
+    const failedRefreshPanels=new Set();
+    let lastRefreshNotice='';
+    function renderRefreshNotice(){
+      const banner=document.getElementById('refresh-status-banner');
+      const textEl=document.getElementById('refresh-status-text');
+      if(!banner||!textEl) return;
+      const names=Object.keys(REFRESH_PANEL_LABELS).filter(k=>failedRefreshPanels.has(k)).map(k=>REFRESH_PANEL_LABELS[k]);
+      if(!names.length){
+        if(lastRefreshNotice!==''){
+          textEl.textContent='';
+          banner.classList.add('hidden');
+          lastRefreshNotice='';
+        }
+        return;
+      }
+      const msg=`Unable to refresh ${names.join(', ')}. Showing last loaded data.`;
+      banner.classList.remove('hidden');
+      if(msg!==lastRefreshNotice){
+        textEl.textContent=msg;
+        lastRefreshNotice=msg;
+      }
+    }
+    function setRefreshPanelState(panel,ok){
+      if(ok) failedRefreshPanels.delete(panel);
+      else failedRefreshPanels.add(panel);
+      renderRefreshNotice();
+    }
+    function isPlainObject(v){return v!==null&&typeof v==='object'&&!Array.isArray(v);}
+    function isValidStats(s){return isPlainObject(s)&&typeof s.total==='number'&&Number.isFinite(s.total)&&typeof s.valid==='number'&&Number.isFinite(s.valid)&&typeof s.invalid==='number'&&Number.isFinite(s.invalid)&&(s.services===undefined||Array.isArray(s.services));}
+    function isValidRateLimit(r){return isPlainObject(r)&&isPlainObject(r.search)&&isPlainObject(r.core);}
+    function isValidScanStatus(s){return isPlainObject(s)&&typeof s.running==='boolean';}
+    async function fetchJSON(url){
+      try{
+        const r=await fetch(url);
+        if(!r||!r.ok) return null;
+        return await r.json();
+      }catch{
+        return null;
+      }
+    }
     async function updateStats(){
-      const s=await fetchJSON('/api/stats'); if(!s) return;
+      const s=await fetchJSON('/api/stats');
+      if(!isValidStats(s)){setRefreshPanelState('stats',false);return false;}
+      setRefreshPanelState('stats',true);
       document.getElementById('stat-total').textContent=s.total;
       document.getElementById('stat-valid').textContent=s.valid;
       document.getElementById('stat-invalid').textContent=s.invalid;
@@ -421,11 +467,14 @@ python main.py dashboard --port 5000
       document.getElementById('keys-found').textContent=s.total;
       document.getElementById('pages-total').textContent=document.getElementById('scan-pages').value||10;
       lucide.createIcons();
+      return true;
     }
     async function updateKeys(){
-      const data=await fetchJSON('/api/keys'); if(!data) return;
+      const data=await fetchJSON('/api/keys');
+      if(!Array.isArray(data)){setRefreshPanelState('keys',false);return false;}
+      setRefreshPanelState('keys',true);
       allKeys=data; allServices=[...new Set(data.map(k=>k.service))].sort();
-      if(isSelecting()) return; // don't rebuild selects while user is selecting text
+      if(isSelecting()) return true; // don't rebuild selects while user is selecting text
       const sel=document.getElementById('service-filter');
       const prevSel=sel.value;
       sel.innerHTML='<option value="all">All Services</option>'+allServices.map(s=>`<option value="${s}">${s}</option>`).join('');
@@ -438,6 +487,7 @@ python main.py dashboard --port 5000
         else if(prevSel2 && prevSel2!=='all') sel2.value=prevSel;
       }
       filterKeys(); filterKeysPage();
+      return true;
     }
     // Dashboard table: NO report button (only in API Keys page per spec)
     function dashboardRow(k){
@@ -498,9 +548,15 @@ python main.py dashboard --port 5000
       tbody.innerHTML=filtered.slice(0,100).map(keysPageRow).join(''); lucide.createIcons();
     }
     async function updateActivity(){
-      const data=await fetchJSON('/api/activity'); if(!data||!data.length) return;
+      const data=await fetchJSON('/api/activity');
+      if(!Array.isArray(data)){setRefreshPanelState('activity',false);return false;}
+      setRefreshPanelState('activity',true);
       document.getElementById('activity-count').textContent=data.length;
       const list=document.getElementById('activity-list');
+      if(!data.length){
+        list.innerHTML='<li class="text-center text-muted text-xs py-6">No activity yet</li>';
+        return true;
+      }
       list.innerHTML=data.slice(0,12).map(a=>{
         const d=parseDate(a.created_at); const time=d?d.toLocaleTimeString():'';
         const isSuccess=a.level==='success'||a.message.includes('Valid'), isWarn=a.level==='warning', isErr=a.level==='error';
@@ -516,7 +572,9 @@ python main.py dashboard --port 5000
       }).join(''); lucide.createIcons();
     }
     async function updateServices(){
-      const s=await fetchJSON('/api/stats'); if(!s||!s.services) return;
+      const s=await fetchJSON('/api/stats');
+      if(!isValidStats(s)||!Array.isArray(s.services)){setRefreshPanelState('services',false);return false;}
+      setRefreshPanelState('services',true);
       const list=document.getElementById('services-list');
       const total=s.services.reduce((a,b)=>a+b.cnt,0);
       list.innerHTML=s.services.map(svc=>{
@@ -540,7 +598,10 @@ python main.py dashboard --port 5000
       }).join(''); lucide.createIcons();
     }
     async function renderScans(){
-      const data=await fetchJSON('/api/activity'); const scans=(data||[]).filter(a=>a.message.includes('Scan'));
+      const data=await fetchJSON('/api/activity');
+      if(!Array.isArray(data)){setRefreshPanelState('activity',false);return;}
+      setRefreshPanelState('activity',true);
+      const scans=data.filter(a=>a.message.includes('Scan'));
       const list=document.getElementById('scans-list');
       if(!scans.length){list.innerHTML='<div class="p-8 text-center text-muted text-sm">No scans yet</div>';return;}
       list.innerHTML=scans.slice(0,10).map(a=>{
@@ -548,7 +609,9 @@ python main.py dashboard --port 5000
       }).join('');
     }
     async function updateRateLimit(){
-      const r=await fetchJSON('/api/github/rate_limit'); if(!r) return;
+      const r=await fetchJSON('/api/github/rate_limit');
+      if(!isValidRateLimit(r)){setRefreshPanelState('rate_limit',false);return false;}
+      setRefreshPanelState('rate_limit',true);
       const rem=r.search?.remaining??0, lim=r.search?.limit??5000;
       const pct=lim?Math.round(rem/lim*100):0;
       document.getElementById('rate-limit-text').textContent=rem.toLocaleString()+' / '+lim.toLocaleString();
@@ -560,7 +623,9 @@ python main.py dashboard --port 5000
     }
     async function updateScanStatus(){
       try{
-        const s=await fetchJSON('/api/scan/status'); if(!s) return;
+        const s=await fetchJSON('/api/scan/status');
+        if(!isValidScanStatus(s)){setRefreshPanelState('status',false);return false;}
+        setRefreshPanelState('status',true);
         const title=document.getElementById('scan-status-title'), desc=document.getElementById('scan-status-desc');
         const pagesScanned=document.getElementById('pages-scanned'), pagesBar=document.getElementById('pages-bar'), prog=document.getElementById('progress-circle'), icon=document.getElementById('status-icon');
         const btn=document.getElementById('scan-btn'), stopBtn=document.getElementById('stop-btn'), clearBtn=document.getElementById('clear-invalid-btn');
