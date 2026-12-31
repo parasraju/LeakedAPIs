@@ -475,3 +475,119 @@ def test_legacy_and_unsupported_schemas_refused_without_modification(tmp_path):
         prune_history(not_sqlite, RETENTION_DAYS, apply=True, now=FIXED_NOW)
     assert marker not in str(exc_info.value)
     assert _sha256(not_sqlite) == not_sqlite_hash
+
+
+def test_preview_and_legacy_refusal_preserve_wal_db_without_shm(tmp_path):
+    # Supported WAL database where activity_log row exists only in -wal (and no -shm exists).
+    src_dir = tmp_path / "src_supported"
+    src_dir.mkdir()
+    src_db = src_dir / "wal_supported.db"
+    db = Database(str(src_db))
+    db.initialize()
+    db._conn.execute(
+        "INSERT INTO scan_log (query, page, items_returned, keys_found, scanned_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        ("DEMO_WAL_MAIN_SCAN", 1, 1, 0, "2026-04-01T00:00:00Z"),
+    )
+    db._conn.commit()
+    db._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    db._conn.execute(
+        "INSERT INTO activity_log (message, level, created_at) VALUES (?, ?, ?)",
+        ("DEMO_WAL_ONLY_ACT", "info", "2026-04-01T00:00:00Z"),
+    )
+    db._conn.commit()
+    supported_db_bytes = src_db.read_bytes()
+    supported_wal_bytes = Path(f"{src_db}-wal").read_bytes()
+    db.close()
+
+    no_shm_dir = tmp_path / "no_shm_supported"
+    no_shm_dir.mkdir()
+    target_db = no_shm_dir / "wal_supported.db"
+    target_wal = Path(f"{target_db}-wal")
+    target_db.write_bytes(supported_db_bytes)
+    target_wal.write_bytes(supported_wal_bytes)
+
+    before_files = sorted(p.name for p in no_shm_dir.iterdir())
+    before_db_hash = _sha256(target_db)
+    before_wal_hash = _sha256(target_wal)
+
+    result = prune_history(target_db, RETENTION_DAYS, apply=False, now=FIXED_NOW)
+    assert result.mode == "preview"
+    assert result.scan_log == 1
+    assert result.activity_log == 1
+    assert sorted(p.name for p in no_shm_dir.iterdir()) == before_files
+    assert not Path(f"{target_db}-shm").exists()
+    assert _sha256(target_db) == before_db_hash
+    assert _sha256(target_wal) == before_wal_hash
+
+    # Legacy WAL database with -wal and no -shm must be refused without creating -shm.
+    legacy_src_dir = tmp_path / "src_legacy"
+    legacy_src_dir.mkdir()
+    legacy_src = legacy_src_dir / "legacy_wal.db"
+    conn = sqlite3.connect(str(legacy_src))
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.executescript(
+        """
+        CREATE TABLE keys (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            key TEXT NOT NULL UNIQUE,
+            service TEXT NOT NULL
+        );
+        CREATE TABLE scan_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            query TEXT,
+            scanned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE activity_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            message TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """
+    )
+    conn.execute("INSERT INTO keys (key, service) VALUES (?, ?)", ("DEMO_LEGACY_KEY", "Legacy"))
+    conn.commit()
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    conn.execute(
+        "INSERT INTO activity_log (message, created_at) VALUES (?, ?)",
+        ("DEMO_LEGACY_WAL_ACT", "2020-01-01T00:00:00Z"),
+    )
+    conn.commit()
+    legacy_db_bytes = legacy_src.read_bytes()
+    legacy_wal_bytes = Path(f"{legacy_src}-wal").read_bytes()
+    conn.close()
+
+    legacy_no_shm_dir = tmp_path / "no_shm_legacy"
+    legacy_no_shm_dir.mkdir()
+    legacy_target = legacy_no_shm_dir / "legacy_wal.db"
+    legacy_target_wal = Path(f"{legacy_target}-wal")
+    legacy_target.write_bytes(legacy_db_bytes)
+    legacy_target_wal.write_bytes(legacy_wal_bytes)
+
+    legacy_before_files = sorted(p.name for p in legacy_no_shm_dir.iterdir())
+    legacy_db_hash = _sha256(legacy_target)
+    legacy_wal_hash = _sha256(legacy_target_wal)
+
+    for apply_flag in (False, True):
+        with pytest.raises(RetentionCleanupError, match="record_id"):
+            prune_history(legacy_target, RETENTION_DAYS, apply=apply_flag, now=FIXED_NOW)
+        assert sorted(p.name for p in legacy_no_shm_dir.iterdir()) == legacy_before_files
+        assert not Path(f"{legacy_target}-shm").exists()
+        assert _sha256(legacy_target) == legacy_db_hash
+        assert _sha256(legacy_target_wal) == legacy_wal_hash
+
+
+def test_out_of_range_retention_days_raises_validation_error(tmp_path, caplog):
+    db_path = _create_minimized_db(tmp_path, "overflow.db")
+    before_hash = _sha256(db_path)
+
+    for huge_days in (1_000_000, 10**12):
+        with pytest.raises(ValueError, match="out of range"):
+            compute_cutoff_utc(huge_days, now=FIXED_NOW)
+
+    args = parse_args(["prune-history", "--db", str(db_path), "--days", "1000000"])
+    with caplog.at_level("ERROR"):
+        code = run_prune_history(args, now=FIXED_NOW)
+    assert code == 1
+    assert "out of range" in caplog.text.lower()
+    assert _sha256(db_path) == before_hash
