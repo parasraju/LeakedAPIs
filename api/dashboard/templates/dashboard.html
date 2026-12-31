@@ -441,7 +441,7 @@ python main.py dashboard --port 5000
     }
     // Dashboard table: NO report button (only in API Keys page per spec)
     function dashboardRow(k){
-      const masked=k.key.length>16?k.key.slice(0,12)+'••••••••'+k.key.slice(-4):k.key.slice(0,6)+'••••';
+      const masked=k.key||'—';
       const badge=k.valid?'<span class="badge bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800">Valid</span>':'<span class="badge bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800">Invalid</span>';
       const svcMap={Stripe:'credit-card',GitHub:'github',OpenAI:'bot',Firebase:'flame',Supabase:'database',Pinecone:'hexagon',Cloudflare:'cloud',Twilio:'phone',Sentry:'bug',Linear:'trello',Notion:'file-text',SlackBot:'message-square'};
       const svcIcon=svcMap[k.service]||'key-round';
@@ -464,7 +464,7 @@ python main.py dashboard --port 5000
     }
     // API Keys page row: includes visible Report button per spec
     function keysPageRow(k){
-      const masked=k.key.length>16?k.key.slice(0,12)+'••••••••'+k.key.slice(-4):k.key.slice(0,6)+'••••';
+      const masked=k.key||'—';
       const badge=k.valid?'<span class="badge bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 border-emerald-200">Valid</span>':'<span class="badge bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border-red-200">Invalid</span>';
       const svcMap={Stripe:'credit-card',GitHub:'github',OpenAI:'bot',Firebase:'flame',Supabase:'database',Pinecone:'hexagon',Cloudflare:'cloud',Twilio:'phone',Sentry:'bug',Linear:'trello',Notion:'file-text',SlackBot:'message-square'};
       const svcIcon=svcMap[k.service]||'key-round';

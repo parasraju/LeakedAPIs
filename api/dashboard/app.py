@@ -8,6 +8,12 @@ import requests
 from flask import Flask, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
+from api.dashboard.redaction import (
+    redact_report_data,
+    redact_secret_value,
+    redact_text,
+)
+
 logger = logging.getLogger(__name__)
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -30,6 +36,32 @@ _scan_tokens = None
 _rate_cache = {"core": {}, "search": {}, "updated": 0}
 
 
+def _known_secrets() -> tuple[str, ...]:
+    if _db is None:
+        return ()
+    from api.dashboard.redaction import collect_secret_values
+
+    return collect_secret_values(_db.get_keys(limit=10000))
+
+
+def _format_issue_body(
+    service: str,
+    path: str,
+    file_url: str,
+    key: str,
+    token: str = "",
+) -> str:
+    secrets = tuple(s for s in (key, token) if s)
+    return (
+        f"A **{service}** API key was found exposed in this repository.\n\n"
+        f"- **File:** `{redact_text(path, known_secrets=secrets) or 'unknown'}`\n"
+        f"- **File URL:** {redact_text(file_url, known_secrets=secrets) or 'N/A'}\n"
+        f"- **Key (masked):** `{redact_secret_value(key)}`\n"
+        f"\n---\n*This issue was automatically created by API Instructor scanner.*\n"
+        f"*Please rotate/revoke the exposed key immediately.*"
+    )
+
+
 @app.route("/")
 def index():
     return render_template("dashboard.html")
@@ -37,12 +69,12 @@ def index():
 
 @app.route("/api/stats")
 def stats():
-    return jsonify(_db.get_stats())
+    return jsonify(redact_report_data(_db.get_stats(), known_secrets=_known_secrets()))
 
 
 @app.route("/api/keys")
 def keys():
-    return jsonify(_db.get_keys(limit=500))
+    return jsonify(redact_report_data(_db.get_keys(limit=500), known_secrets=_known_secrets()))
 
 
 @app.route("/api/keys/revalidate", methods=["POST"])
@@ -57,7 +89,11 @@ def revalidate():
     for k in keys:
         validator = VALIDATORS.get(k["service"])
         if not validator:
-            logger.warning("No validator for service %s, skipping %s", k["service"], k["key"][:12])
+            logger.warning(
+                "No validator for service %s, skipping %s",
+                k["service"],
+                redact_secret_value(k.get("key")),
+            )
             continue
         try:
             valid = validator(k["key"])
@@ -76,7 +112,10 @@ def revalidate():
             path=k.get("path", ""),
         )
         status = "Valid" if valid else "Invalid"
-        _db.add_activity(f"{k['service']}: {status} (re-check) {k['key'][:12]}...", "info" if valid else "warning")
+        _db.add_activity(
+            f"{k['service']}: {status} (re-check) {redact_secret_value(k.get('key'))}",
+            "info" if valid else "warning",
+        )
         count += 1
     _db.add_activity(f"Re-checked {count} keys", "info")
     return jsonify({"rechecked": count})
@@ -90,12 +129,12 @@ def clear_invalid():
         return jsonify({"cleared": count})
     except Exception as e:
         logger.exception("clear_invalid failed: %s", e)
-        return jsonify({"error": f"Clear failed: {e}"}), 500
+        return jsonify({"error": f"Clear failed: {redact_text(str(e))}"}), 500
 
 
 @app.route("/api/activity")
 def activity():
-    return jsonify(_db.get_activity(limit=200))
+    return jsonify(redact_report_data(_db.get_activity(limit=200), known_secrets=_known_secrets()))
 
 
 @app.route("/api/providers")
@@ -383,14 +422,8 @@ def report_key():
 
     repo_full = f"{owner}/{repo}"
     title = f"Exposed {service} API key found in repository"
-    body = (
-        f"A **{service}** API key was found exposed in this repository.\n\n"
-        f"- **File:** `{path or 'unknown'}`\n"
-        f"- **File URL:** {file_url or 'N/A'}\n"
-        f"- **Key (masked):** `{key[:12]}...{key[-6:]}`\n"
-        f"\n---\n*This issue was automatically created by API Instructor scanner.*\n"
-        f"*Please rotate/revoke the exposed key immediately.*"
-    )
+    body = _format_issue_body(service, path, file_url, key, token=token)
+    secrets = tuple(s for s in (key, token) if s)
 
     try:
         r = requests.post(
@@ -407,21 +440,22 @@ def report_key():
             _db.add_activity(f"Reported {service} key in {repo_full}: {issue_url}", "warning")
             return jsonify({"status": "created", "url": issue_url})
         else:
-            return jsonify({"error": f"GitHub API error: {r.status_code} {r.text[:200]}"}), 500
+            safe_text = redact_text(r.text, known_secrets=secrets)[:200]
+            return jsonify({"error": f"GitHub API error: {r.status_code} {safe_text}"}), 500
     except requests.RequestException as e:
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"error": redact_text(str(e), known_secrets=secrets)}), 500
 
 
 @app.errorhandler(500)
 def handle_internal_error(e):
-    return jsonify({"error": "Internal server error: " + str(e)}), 500
+    return jsonify({"error": "Internal server error: " + redact_text(str(e))}), 500
 
 
 @app.errorhandler(Exception)
 def handle_uncaught(e):
     if isinstance(e, HTTPException):
         return e
-    return jsonify({"error": "Unhandled exception: " + str(e)}), 500
+    return jsonify({"error": "Unhandled exception: " + redact_text(str(e))}), 500
 
 
 def start_dashboard(db, host="127.0.0.1", port=5000, tokens=None):
