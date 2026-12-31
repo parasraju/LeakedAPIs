@@ -22,6 +22,14 @@ python -m pip install -r requirements.txt
 
 Follow the formatting of adjacent Python files. Avoid unnecessary new dependencies. Use the existing test suite for your change, without real credentials or network access; if a test needs a response, mock it locally. For documentation, preview Markdown and verify links.
 
+Run the full offline test suite from the project root with:
+
+```sh
+python -m pytest
+```
+
+Outbound socket connections and external DNS lookups are denied by default via `tests/conftest.py`, while mocked responses and the in-process Flask test client remain usable.
+
 ## Safe contribution scope
 
 Work only on authorized defensive improvements such as secret-safe reporting, local test containment, remediation documentation, or packaging hygiene. Use unambiguously fake, nonfunctional values such as `DEMO_ONLY_NOT_A_KEY`. Do not search third-party repositories for credentials, test real keys, contact real providers during tests, or read a developer's credentials. Never commit actual secrets, logs, screenshots, credential databases, or private paths. Follow [SECURITY.md](SECURITY.md) if you encounter a real exposure.
