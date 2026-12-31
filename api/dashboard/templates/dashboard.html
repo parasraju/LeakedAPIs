@@ -551,9 +551,12 @@ python main.py dashboard --port 5000
       const data=await fetchJSON('/api/activity');
       if(!Array.isArray(data)){setRefreshPanelState('activity',false);return false;}
       setRefreshPanelState('activity',true);
-      if(!data.length) return true;
       document.getElementById('activity-count').textContent=data.length;
       const list=document.getElementById('activity-list');
+      if(!data.length){
+        list.innerHTML='<li class="text-center text-muted text-xs py-6">No activity yet</li>';
+        return true;
+      }
       list.innerHTML=data.slice(0,12).map(a=>{
         const d=parseDate(a.created_at); const time=d?d.toLocaleTimeString():'';
         const isSuccess=a.level==='success'||a.message.includes('Valid'), isWarn=a.level==='warning', isErr=a.level==='error';

@@ -288,6 +288,24 @@ async function run() {
   assert.equal(elements['refresh-status-banner'].classList.contains('hidden'), true);
   assert.equal(elements['refresh-status-text'].textContent, '');
 
+  // 7. Recover from an activity failure with a successful empty response.
+  const previousActivity = elements['activity-list'].innerHTML;
+  assert.match(previousActivity, /Scan completed \(fictional\)/);
+  routes['/api/activity'] = async () => errJsonResp(500, { error: 'Activity unavailable' });
+  await sandbox.refresh();
+  assert.equal(elements['activity-count'].textContent, '1');
+  assert.equal(elements['activity-list'].innerHTML, previousActivity);
+  assert.equal(elements['refresh-status-banner'].classList.contains('hidden'), false);
+  assert.match(elements['refresh-status-text'].textContent, /activity/);
+
+  routes['/api/activity'] = async () => okResp([]);
+  await sandbox.refresh();
+  assert.equal(elements['activity-count'].textContent, '0');
+  assert.match(elements['activity-list'].innerHTML, /No activity yet/);
+  assert.doesNotMatch(elements['activity-list'].innerHTML, /Scan completed \(fictional\)/);
+  assert.equal(elements['refresh-status-banner'].classList.contains('hidden'), true);
+  assert.equal(elements['refresh-status-text'].textContent, '');
+
   console.log('OK');
 }
 
