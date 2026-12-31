@@ -35,6 +35,27 @@ def test_index_renders_dashboard(client):
     assert "text/html" in r.content_type
 
 
+@pytest.mark.parametrize(
+    ("tag", "field_id", "label"),
+    [
+        ("input", "key-search", "Search repositories or services"),
+        ("select", "service-filter", "Filter by service"),
+        ("select", "valid-filter", "Filter by status"),
+        ("input", "keys-page-search", "Search repositories or services"),
+        ("select", "keys-page-service", "Filter by service"),
+        ("select", "keys-page-status", "Filter by status"),
+    ],
+)
+def test_dashboard_filter_controls_have_accessible_names(client, tag, field_id, label):
+    response = client.get("/")
+    assert response.status_code == 200
+
+    html = response.get_data(as_text=True)
+    control = re.search(rf'<{tag}\b[^>]*\sid="{field_id}"[^>]*>', html)
+    assert control is not None
+    assert f' aria-label="{label}"' in control.group()
+
+
 def test_stats_endpoint(client):
     r = client.get("/api/stats")
     assert r.status_code == 200

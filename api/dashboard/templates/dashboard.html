@@ -193,10 +193,10 @@
             <div class="px-4 py-3 border-b border-hairline shrink-0">
               <div class="flex items-center justify-between"><div><h2 class="text-sm font-semibold tracking-tight">Detected API Keys</h2><p class="text-xs text-muted hidden sm:block">Potentially exposed keys found in public repositories.</p></div><span id="keys-count" class="hidden sm:inline-flex text-xs font-mono bg-stone-100 dark:bg-stone-800 px-2 py-1 rounded-full">0 keys</span></div>
               <div class="flex flex-col sm:flex-row gap-2 mt-3">
-                <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i><input id="key-search" placeholder="Search repositories or services..." class="input w-full h-8 pl-9 pr-3 text-sm" oninput="filterKeys()"></div>
+                <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i><input id="key-search" aria-label="Search repositories or services" placeholder="Search repositories or services..." class="input w-full h-8 pl-9 pr-3 text-sm" oninput="filterKeys()"></div>
                 <div class="flex gap-2">
-                  <select id="service-filter" class="input h-8 px-2 text-xs w-24 sm:w-32" onchange="filterKeys()"><option value="all">All Services</option></select>
-                  <select id="valid-filter" class="input h-8 px-2 text-xs w-24 sm:w-32" onchange="filterKeys()"><option value="all">All Status</option><option value="valid">Valid</option><option value="invalid">Invalid</option></select>
+                  <select id="service-filter" aria-label="Filter by service" class="input h-8 px-2 text-xs w-24 sm:w-32" onchange="filterKeys()"><option value="all">All Services</option></select>
+                  <select id="valid-filter" aria-label="Filter by status" class="input h-8 px-2 text-xs w-24 sm:w-32" onchange="filterKeys()"><option value="all">All Status</option><option value="valid">Valid</option><option value="invalid">Invalid</option></select>
                   <button onclick="revalidateAll()" class="btn-ghost h-8 px-3 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> <span class="hidden sm:inline">Re-check</span></button>
                 </div>
               </div>
@@ -234,9 +234,9 @@
       <div id="page-keys" class="hidden flex flex-col gap-4">
         <div class="card p-4 shrink-0"><h2 class="text-base font-semibold flex items-center gap-2"><i data-lucide="key-round" class="w-5 h-5"></i> All API Keys</h2><p class="text-xs text-muted mt-1">Full list with reporting. Keys are masked — full values never displayed.</p>
           <div class="flex flex-col sm:flex-row gap-2 mt-3">
-            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i><input id="keys-page-search" placeholder="Search repositories or services..." class="input w-full h-8 pl-9 pr-3 text-sm" oninput="filterKeysPage()"></div>
-            <select id="keys-page-service" class="input h-8 px-3 text-sm w-32" onchange="filterKeysPage()"><option value="all">All Services</option></select>
-            <select id="keys-page-status" class="input h-8 px-3 text-sm w-32" onchange="filterKeysPage()"><option value="all">All Status</option><option value="valid">Valid</option><option value="invalid">Invalid</option></select>
+            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i><input id="keys-page-search" aria-label="Search repositories or services" placeholder="Search repositories or services..." class="input w-full h-8 pl-9 pr-3 text-sm" oninput="filterKeysPage()"></div>
+            <select id="keys-page-service" aria-label="Filter by service" class="input h-8 px-3 text-sm w-32" onchange="filterKeysPage()"><option value="all">All Services</option></select>
+            <select id="keys-page-status" aria-label="Filter by status" class="input h-8 px-3 text-sm w-32" onchange="filterKeysPage()"><option value="all">All Status</option><option value="valid">Valid</option><option value="invalid">Invalid</option></select>
             <button onclick="clearInvalidKeys(event)" class="h-8 px-3 text-xs font-medium whitespace-nowrap rounded-full border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 inline-flex items-center gap-1.5"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Clear Invalid</button>
           </div>
         </div>
