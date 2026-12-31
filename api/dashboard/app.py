@@ -30,6 +30,15 @@ _scan_tokens = None
 _rate_cache = {"core": {}, "search": {}, "updated": 0}
 
 
+def _mask_key(value: str) -> str:
+    """Redact a credential value while preserving minimal prefix/suffix context."""
+    if not value:
+        return ""
+    if len(value) <= 8:
+        return "••••••••"
+    return f"{value[:4]}••••••••{value[-4:]}"
+
+
 @app.route("/")
 def index():
     return render_template("dashboard.html")
@@ -42,7 +51,8 @@ def stats():
 
 @app.route("/api/keys")
 def keys():
-    return jsonify(_db.get_keys(limit=500))
+    rows = _db.get_keys(limit=500)
+    return jsonify([{**row, "key": _mask_key(row.get("key", ""))} for row in rows])
 
 
 @app.route("/api/keys/revalidate", methods=["POST"])
@@ -76,7 +86,10 @@ def revalidate():
             path=k.get("path", ""),
         )
         status = "Valid" if valid else "Invalid"
-        _db.add_activity(f"{k['service']}: {status} (re-check) {k['key'][:12]}...", "info" if valid else "warning")
+        _db.add_activity(
+            f"{k['service']}: {status} (re-check) {_mask_key(k.get('key', ''))}",
+            "info" if valid else "warning",
+        )
         count += 1
     _db.add_activity(f"Re-checked {count} keys", "info")
     return jsonify({"rechecked": count})
@@ -387,7 +400,7 @@ def report_key():
         f"A **{service}** API key was found exposed in this repository.\n\n"
         f"- **File:** `{path or 'unknown'}`\n"
         f"- **File URL:** {file_url or 'N/A'}\n"
-        f"- **Key (masked):** `{key[:12]}...{key[-6:]}`\n"
+        f"- **Key (masked):** `{_mask_key(key)}`\n"
         f"\n---\n*This issue was automatically created by API Instructor scanner.*\n"
         f"*Please rotate/revoke the exposed key immediately.*"
     )

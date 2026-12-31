@@ -441,7 +441,7 @@ python main.py dashboard --port 5000
     }
     // Dashboard table: NO report button (only in API Keys page per spec)
     function dashboardRow(k){
-      const masked=k.key.length>16?k.key.slice(0,12)+'••••••••'+k.key.slice(-4):k.key.slice(0,6)+'••••';
+      const masked=k.key;
       const badge=k.valid?'<span class="badge bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800">Valid</span>':'<span class="badge bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800">Invalid</span>';
       const svcMap={Stripe:'credit-card',GitHub:'github',OpenAI:'bot',Firebase:'flame',Supabase:'database',Pinecone:'hexagon',Cloudflare:'cloud',Twilio:'phone',Sentry:'bug',Linear:'trello',Notion:'file-text',SlackBot:'message-square'};
       const svcIcon=svcMap[k.service]||'key-round';
@@ -451,20 +451,19 @@ python main.py dashboard --port 5000
       const sevColor=k.severity==='critical'?'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20 border-red-200':k.severity==='high'?'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border-amber-200':'text-stone-600 dark:text-stone-400 bg-stone-50 dark:bg-stone-800 border-hairline';
       const sev=k.severity?`<span class="badge ${sevColor} ml-1">${k.severity}</span>`:'';
       return `<tr class="hover:bg-stone-50 dark:hover:bg-stone-800/50 transition-colors">
-        <td class="px-4 py-2.5"><div class="flex items-center gap-2"><code class="font-mono text-xs bg-stone-100 dark:bg-stone-800 px-2 py-1 rounded">${masked}</code><button onclick="navigator.clipboard.writeText('${k.key}');this.innerHTML='✓'" class="w-6 h-6 rounded flex items-center justify-center hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors" title="Copy"><i data-lucide="copy" class="w-3 h-3"></i></button></div></td>
+        <td class="px-4 py-2.5"><code class="font-mono text-xs bg-stone-100 dark:bg-stone-800 px-2 py-1 rounded">${masked}</code></td>
         <td class="px-3 py-2.5 hidden sm:table-cell"><span class="inline-flex items-center gap-1.5 text-xs font-medium bg-white dark:bg-stone-800 border border-hairline rounded-full px-2.5 py-1"><i data-lucide="${svcIcon}" class="w-3 h-3"></i>${k.service}${sev}</span></td>
         <td class="px-3 py-2.5">${badge}</td>
         <td class="px-3 py-2.5 hidden md:table-cell text-xs">${repoLink}</td>
         <td class="px-3 py-2.5 hidden lg:table-cell text-xs text-muted font-mono">${time}</td>
         <td class="px-3 py-2.5"><div class="relative"><button onclick="this.nextElementSibling.classList.toggle('hidden')" class="w-7 h-7 rounded-full hover:bg-stone-100 dark:hover:bg-stone-700 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2"><i data-lucide="more-horizontal" class="w-4 h-4"></i></button><div class="hidden absolute right-0 mt-1 w-48 bg-white dark:bg-stone-800 border border-hairline rounded-xl shadow-lg py-1 z-10">
-          <button onclick="navigator.clipboard.writeText('${k.key}')" class="w-full text-left px-3 py-1.5 text-xs hover:bg-stone-50 dark:hover:bg-stone-700 flex items-center gap-2"><i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy</button>
           <a href="${k.repo_url||'#'}" target="_blank" class="block px-3 py-1.5 text-xs hover:bg-stone-50 dark:hover:bg-stone-700 flex items-center gap-2"><i data-lucide="external-link" class="w-3.5 h-3.5"></i> Open repo</a>
         </div></div></td>
       </tr>`;
     }
     // API Keys page row: includes visible Report button per spec
     function keysPageRow(k){
-      const masked=k.key.length>16?k.key.slice(0,12)+'••••••••'+k.key.slice(-4):k.key.slice(0,6)+'••••';
+      const masked=k.key;
       const badge=k.valid?'<span class="badge bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 border-emerald-200">Valid</span>':'<span class="badge bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border-red-200">Invalid</span>';
       const svcMap={Stripe:'credit-card',GitHub:'github',OpenAI:'bot',Firebase:'flame',Supabase:'database',Pinecone:'hexagon',Cloudflare:'cloud',Twilio:'phone',Sentry:'bug',Linear:'trello',Notion:'file-text',SlackBot:'message-square'};
       const svcIcon=svcMap[k.service]||'key-round';
@@ -477,8 +476,7 @@ python main.py dashboard --port 5000
         <td class="px-3 py-2.5">${badge}</td>
         <td class="px-3 py-2.5 hidden md:table-cell text-xs">${repoLink}</td>
         <td class="px-3 py-2.5 hidden lg:table-cell text-xs font-mono text-muted">${time}</td>
-        <td class="px-3 py-2.5"><button onclick="handleReport(this)" data-owner="${k.owner||''}" data-repo="${(k.repo||'').split('/')[1]||''}" data-key="${k.key}" data-service="${k.service}" data-fileurl="${k.file_url||''}" data-path="${k.path||''}" class="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-full px-3 py-1 transition-colors"><i data-lucide="flag" class="w-3 h-3"></i> Report</button></td>
-        <td class="px-3 py-2.5"><button onclick="navigator.clipboard.writeText('${k.key}')" class="w-7 h-7 rounded-full hover:bg-stone-100 dark:hover:bg-stone-700 flex items-center justify-center"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button></td>
+        <td class="px-3 py-2.5"><button onclick="handleReport(this)" data-owner="${k.owner||''}" data-repo="${(k.repo||'').split('/')[1]||''}" data-key="${masked}" data-service="${k.service}" data-fileurl="${k.file_url||''}" data-path="${k.path||''}" class="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-full px-3 py-1 transition-colors"><i data-lucide="flag" class="w-3 h-3"></i> Report</button></td>
       </tr>`;
     }
     function filterKeys(){

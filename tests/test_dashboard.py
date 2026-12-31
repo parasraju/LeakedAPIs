@@ -71,3 +71,41 @@ def test_report_key_rejects_path_traversal(client):
         json={"owner": "..", "repo": "evil", "key": "k", "token": "t"},
     )
     assert r.status_code == 400
+
+
+def test_keys_and_activity_redact_raw_credential_values(client):
+    app_module = importlib.import_module("api.dashboard.app")
+    marker = "DEMO_ONLY_NOT_A_KEY_999"
+    app_module._db.add_key(
+        key=marker,
+        service="openai",
+        valid=False,
+        file_url="https://example.com/file.py",
+        repo="owner/demo",
+        owner="owner",
+        repo_url="https://example.com/owner/demo",
+        path="file.py",
+    )
+
+    keys_resp = client.get("/api/keys")
+    assert keys_resp.status_code == 200
+    assert marker not in keys_resp.get_data(as_text=True)
+    rows = keys_resp.get_json()
+    assert len(rows) == 1
+    assert rows[0]["service"] == "openai"
+    assert rows[0]["repo"] == "owner/demo"
+    assert "••••••••" in rows[0]["key"]
+
+    reval_resp = client.post("/api/keys/revalidate")
+    assert reval_resp.status_code == 200
+
+    act_resp = client.get("/api/activity")
+    assert act_resp.status_code == 200
+    assert marker not in act_resp.get_data(as_text=True)
+
+
+def test_dashboard_html_has_no_raw_key_copy_or_reveal_controls(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    html = r.get_data(as_text=True)
+    assert "navigator.clipboard.writeText('${k.key}')" not in html
