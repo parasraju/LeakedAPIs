@@ -14,6 +14,13 @@ from pathlib import Path
 
 import requests
 
+from api.db import (
+    REDACTED_VALUE,
+    is_redacted_value,
+    minimize_json_record,
+    sanitize_text,
+    sanitize_url,
+)
 from api.patterns import (
     CODE_QUERIES,
     COMMIT_QUERIES,
@@ -122,7 +129,9 @@ class Scanner:
         self.bloom = BloomFilter()
         self._content_hashes: set[str] = set()
         self._saved_keys: set[str] = set()
+        self._known_secrets: set[str] = set()
         self._empty_pages_streak = 0
+        self._owned_result_path: Path | None = None
 
     def get_headers(self) -> dict[str, str]:
         return {"Authorization": f"token {self.config.current_token}"}
@@ -246,12 +255,11 @@ class Scanner:
                     if self.db and self.db.is_blocked(key):
                         continue
                     logger.info(
-                        "Found %s key (%s...%s) in %s: %s",
+                        "Found %s key (%s) in %s: %s",
                         name,
-                        key[:12],
-                        key[-6:],
+                        REDACTED_VALUE,
                         source,
-                        url,
+                        sanitize_text(sanitize_url(url), (key,) if key else ()),
                     )
                     valid = self.check_api_key(key, name)
                     status = "Valid" if valid else "Not Valid"
@@ -264,6 +272,8 @@ class Scanner:
                         "key": key,
                         "valid": valid,
                     }
+                    if isinstance(key, str) and key.strip() and not is_redacted_value(key):
+                        self._known_secrets.add(key)
                     found.append(entry)
                     self.existing_keys.add(key)
                     self.bloom.add(key)
@@ -352,7 +362,7 @@ class Scanner:
                 if key in self.bloom:
                     continue
                 valid = VALIDATORS.get(name, _accept_any)(key)
-                logger.info("  Found %s key: %s...%s", name, key[:12], key[-6:])
+                logger.info("  Found %s key: %s", name, REDACTED_VALUE)
                 if self.db:
                     self.db.add_key(
                         key=key,
@@ -366,7 +376,7 @@ class Scanner:
                     )
                     label = "VALID" if valid else "Invalid"
                     self.db.add_activity(
-                        f"{label} {name} key: {key[:12]}...{key[-6:]} in {repo}",
+                        f"{label} {name} key: {REDACTED_VALUE} in {repo}",
                         "success" if valid else "warning",
                     )
                 self.bloom.add(key)
@@ -375,6 +385,8 @@ class Scanner:
                 import hashlib
                 h = hashlib.md5(content.encode()).hexdigest()
                 self._content_hashes.add(h)
+                if isinstance(key, str) and key.strip() and not is_redacted_value(key):
+                    self._known_secrets.add(key)
                 found.append(
                     {
                         "key": key,
@@ -446,27 +458,51 @@ class Scanner:
         return found
 
     def save_results(self, results: list[dict]) -> None:
+        target_path = Path(self.result_file).resolve()
+        owns_target = self._owned_result_path == target_path
+        for entry in results:
+            key_val = entry.get("key")
+            if isinstance(key_val, str) and key_val.strip() and not is_redacted_value(key_val):
+                self._known_secrets.add(key_val)
+        db_secrets = (
+            self.db.known_secrets
+            if self.db is not None and hasattr(self.db, "known_secrets")
+            else ()
+        )
+        all_secrets = tuple(self._known_secrets | set(db_secrets))
+        minimized_results = [
+            minimize_json_record(entry, known_secrets=all_secrets) for entry in results
+        ]
         try:
-            with open(self.result_file, "w", encoding="utf-8") as f:
-                json.dump(results, f, indent=2)
+            payload = json.dumps(minimized_results, indent=2)
+            with open(self.result_file, "w" if owns_target else "x", encoding="utf-8") as f:
+                f.write(payload)
+        except FileExistsError as e:
+            raise RuntimeError(
+                f"Refusing to overwrite pre-existing output file '{self.result_file}'. "
+                "Use a fresh output path instead of overwriting a legacy JSON file; "
+                "see SECURITY.md for owner-controlled manual cleanup steps."
+            ) from e
         except (OSError, TypeError) as e:
             logger.exception("Error saving results to %s: %s", self.result_file, e)
         else:
+            self._owned_result_path = target_path
             logger.info("Results saved to %s", self.result_file)
         if self.db:
-            for r in results:
-                if r["key"] in self._saved_keys:
+            for r, minimized in zip(results, minimized_results):
+                raw_key = r.get("key")
+                if raw_key in self._saved_keys:
                     continue
-                self._saved_keys.add(r["key"])
+                self._saved_keys.add(raw_key)
                 self.db.add_key(
-                    key=r["key"],
-                    service=r["type"],
-                    valid=r["valid"],
-                    file_url=r.get("file_url", ""),
-                    repo=r.get("repo", ""),
-                    owner=r.get("owner", ""),
-                    repo_url=r.get("repo_url", ""),
-                    path=r.get("path", ""),
+                    key=raw_key,
+                    service=minimized.get("type", ""),
+                    valid=minimized.get("valid", False),
+                    file_url=minimized.get("file_url", ""),
+                    repo=minimized.get("repo", ""),
+                    owner=minimized.get("owner", ""),
+                    repo_url=minimized.get("repo_url", ""),
+                    path=minimized.get("path", ""),
                 )
 
     def _stop_scan(self, query_index: int, page: int, query: str, progress_prefix: str) -> None:
@@ -563,20 +599,17 @@ class Scanner:
         return 1
 
     def _load_previous_results(self) -> list[dict]:
+        """Do not automatically read pre-existing or legacy JSON files into memory."""
         self.existing_keys = set()
-        if not self.result_file.exists():
-            return []
-        try:
-            with open(self.result_file, "r", encoding="utf-8") as f:
-                results = json.load(f)
-            self.existing_keys = {entry["key"] for entry in results}
-            return results
-        except (OSError, json.JSONDecodeError) as e:
-            logger.warning("Could not load previous results: %s", e)
-            return []
+        if self.result_file.exists():
+            logger.info(
+                "Skipping automatic load of pre-existing output file %s; see SECURITY.md.",
+                self.result_file,
+            )
+        return []
 
     def run(self) -> None:
-        all_found = self._load_previous_results()
+        all_found: list[dict] = []
 
         self._run_queries(self.queries, self.search_github, self.scan_results, "", all_found)
         if not self.stop_event or not self.stop_event.is_set():

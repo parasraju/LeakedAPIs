@@ -189,7 +189,7 @@
             <div class="px-4 py-3 border-b border-hairline shrink-0">
               <div class="flex items-center justify-between"><div><h2 class="text-sm font-semibold tracking-tight">Detected API Keys</h2><p class="text-xs text-muted hidden sm:block">Potentially exposed keys found in public repositories.</p></div><span id="keys-count" class="hidden sm:inline-flex text-xs font-mono bg-stone-100 dark:bg-stone-800 px-2 py-1 rounded-full">0 keys</span></div>
               <div class="flex flex-col sm:flex-row gap-2 mt-3">
-                <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i><input id="key-search" placeholder="Search keys, repos, or services..." class="input w-full h-8 pl-9 pr-3 text-sm" oninput="filterKeys()"></div>
+                <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i><input id="key-search" placeholder="Search repositories or services..." class="input w-full h-8 pl-9 pr-3 text-sm" oninput="filterKeys()"></div>
                 <div class="flex gap-2">
                   <select id="service-filter" class="input h-8 px-2 text-xs w-24 sm:w-32" onchange="filterKeys()"><option value="all">All Services</option></select>
                   <select id="valid-filter" class="input h-8 px-2 text-xs w-24 sm:w-32" onchange="filterKeys()"><option value="all">All Status</option><option value="valid">Valid</option><option value="invalid">Invalid</option></select>
@@ -199,7 +199,7 @@
             </div>
             <div class="flex-1 overflow-auto scroll min-h-[520px] lg:min-h-[640px]">
                 <table class="w-full text-sm">
-                  <thead class="bg-stone-50 dark:bg-stone-800 border-b border-hairline sticky top-0 z-10"><tr class="text-left text-[11px] font-mono text-muted uppercase tracking-widest"><th class="px-4 py-2.5 font-medium">Key (Preview)</th><th class="px-3 py-2.5 font-medium hidden sm:table-cell">Service</th><th class="px-3 py-2.5 font-medium">Status</th><th class="px-3 py-2.5 font-medium hidden md:table-cell">Repository</th><th class="px-3 py-2.5 font-medium hidden lg:table-cell">Found</th><th class="px-3 py-2.5 w-8"></th></tr></thead>
+                  <thead class="bg-stone-50 dark:bg-stone-800 border-b border-hairline sticky top-0 z-10"><tr class="text-left text-[11px] font-mono text-muted uppercase tracking-widest"><th class="px-4 py-2.5 font-medium">Key</th><th class="px-3 py-2.5 font-medium hidden sm:table-cell">Service</th><th class="px-3 py-2.5 font-medium">Status</th><th class="px-3 py-2.5 font-medium hidden md:table-cell">Repository</th><th class="px-3 py-2.5 font-medium hidden lg:table-cell">Found</th><th class="px-3 py-2.5 w-8"></th></tr></thead>
                   <tbody id="keys-body" class="divide-y divide-hairline"><tr><td colspan="6" class="text-center py-8"><div class="flex flex-col items-center gap-2 text-muted"><i data-lucide="search-x" class="w-5 h-5"></i><span class="text-sm">No keys yet — start a scan</span></div></td></tr></tbody>
                 </table>
             </div>
@@ -230,13 +230,13 @@
       <div id="page-keys" class="hidden flex flex-col gap-4">
         <div class="card p-4 shrink-0"><h2 class="text-base font-semibold flex items-center gap-2"><i data-lucide="key-round" class="w-5 h-5"></i> All API Keys</h2><p class="text-xs text-muted mt-1">Full list with reporting. Keys are masked — full values never displayed.</p>
           <div class="flex flex-col sm:flex-row gap-2 mt-3">
-            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i><input id="keys-page-search" placeholder="Search all keys..." class="input w-full h-8 pl-9 pr-3 text-sm" oninput="filterKeysPage()"></div>
+            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i><input id="keys-page-search" placeholder="Search repositories or services..." class="input w-full h-8 pl-9 pr-3 text-sm" oninput="filterKeysPage()"></div>
             <select id="keys-page-service" class="input h-8 px-3 text-sm w-32" onchange="filterKeysPage()"><option value="all">All Services</option></select>
             <select id="keys-page-status" class="input h-8 px-3 text-sm w-32" onchange="filterKeysPage()"><option value="all">All Status</option><option value="valid">Valid</option><option value="invalid">Invalid</option></select>
             <button onclick="clearInvalidKeys(event)" class="h-8 px-3 text-xs font-medium whitespace-nowrap rounded-full border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 inline-flex items-center gap-1.5"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Clear Invalid</button>
           </div>
         </div>
-        <div class="card overflow-hidden"><div class="overflow-auto scroll" style="max-height:70vh"><table class="w-full text-sm"><thead class="bg-stone-50 dark:bg-stone-800 border-b border-hairline sticky top-0"><tr class="text-left text-[11px] font-mono text-muted uppercase tracking-widest"><th class="px-4 py-2.5">Key</th><th class="px-3 py-2.5 hidden sm:table-cell">Service</th><th class="px-3 py-2.5">Status</th><th class="px-3 py-2.5 hidden md:table-cell">Repo</th><th class="px-3 py-2.5 hidden lg:table-cell">Found</th><th class="px-3 py-2.5">Report</th><th class="px-3 w-8"></th></tr></thead><tbody id="keys-page-body" class="divide-y divide-hairline"></tbody></table></div></div>
+        <div class="card overflow-hidden"><div class="overflow-auto scroll" style="max-height:70vh"><table class="w-full text-sm"><thead class="bg-stone-50 dark:bg-stone-800 border-b border-hairline sticky top-0"><tr class="text-left text-[11px] font-mono text-muted uppercase tracking-widest"><th class="px-4 py-2.5">Key</th><th class="px-3 py-2.5 hidden sm:table-cell">Service</th><th class="px-3 py-2.5">Status</th><th class="px-3 py-2.5 hidden md:table-cell">Repo</th><th class="px-3 py-2.5 hidden lg:table-cell">Found</th><th class="px-3 py-2.5">Report</th></tr></thead><tbody id="keys-page-body" class="divide-y divide-hairline"></tbody></table></div></div>
       </div>
 
       <!-- SERVICES PAGE -->
@@ -476,14 +476,14 @@ python main.py dashboard --port 5000
         <td class="px-3 py-2.5">${badge}</td>
         <td class="px-3 py-2.5 hidden md:table-cell text-xs">${repoLink}</td>
         <td class="px-3 py-2.5 hidden lg:table-cell text-xs font-mono text-muted">${time}</td>
-        <td class="px-3 py-2.5"><button onclick="handleReport(this)" data-owner="${k.owner||''}" data-repo="${(k.repo||'').split('/')[1]||''}" data-key="${masked}" data-service="${k.service}" data-fileurl="${k.file_url||''}" data-path="${k.path||''}" class="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-full px-3 py-1 transition-colors"><i data-lucide="flag" class="w-3 h-3"></i> Report</button></td>
+        <td class="px-3 py-2.5"><button onclick="reportKey(this)" data-owner="${k.owner||''}" data-repo="${(k.repo||'').split('/')[1]||''}" data-service="${k.service}" data-fileurl="${k.file_url||''}" data-path="${k.path||''}" class="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-full px-3 py-1 transition-colors"><i data-lucide="flag" class="w-3 h-3"></i> Report</button></td>
       </tr>`;
     }
     function filterKeys(){
       const search=document.getElementById('key-search').value.toLowerCase();
       const service=document.getElementById('service-filter').value;
       const validFilter=document.getElementById('valid-filter').value;
-      const filtered=allKeys.filter(k=>{if(service!=='all'&&k.service!==service) return false; if(validFilter==='valid'&&!k.valid) return false; if(validFilter==='invalid'&&k.valid) return false; if(search&&!k.key.toLowerCase().includes(search)&&!k.repo?.toLowerCase().includes(search)) return false; return true;});
+      const filtered=allKeys.filter(k=>{if(service!=='all'&&k.service!==service) return false; if(validFilter==='valid'&&!k.valid) return false; if(validFilter==='invalid'&&k.valid) return false; if(search&&!k.service.toLowerCase().includes(search)&&!k.repo?.toLowerCase().includes(search)) return false; return true;});
       const tbody=document.getElementById('keys-body');
       if(filtered.length===0){tbody.innerHTML='<tr><td colspan="6" class="text-center py-8 text-muted text-sm">No matching keys</td></tr>';return;}
       tbody.innerHTML=filtered.slice(0,50).map(dashboardRow).join(''); lucide.createIcons();
@@ -492,9 +492,9 @@ python main.py dashboard --port 5000
       const search=(document.getElementById('keys-page-search')?.value||'').toLowerCase();
       const service=document.getElementById('keys-page-service')?.value||'all';
       const validFilter=document.getElementById('keys-page-status')?.value||'all';
-      const filtered=allKeys.filter(k=>{if(service!=='all'&&k.service!==service) return false; if(validFilter==='valid'&&!k.valid) return false; if(validFilter==='invalid'&&k.valid) return false; if(search&&!k.key.toLowerCase().includes(search)&&!k.repo?.toLowerCase().includes(search)) return false; return true;});
+      const filtered=allKeys.filter(k=>{if(service!=='all'&&k.service!==service) return false; if(validFilter==='valid'&&!k.valid) return false; if(validFilter==='invalid'&&k.valid) return false; if(search&&!k.service.toLowerCase().includes(search)&&!k.repo?.toLowerCase().includes(search)) return false; return true;});
       const tbody=document.getElementById('keys-page-body'); if(!tbody) return;
-      if(filtered.length===0){tbody.innerHTML='<tr><td colspan="7" class="text-center py-8 text-muted text-sm">No matching keys</td></tr>';return;}
+      if(filtered.length===0){tbody.innerHTML='<tr><td colspan="6" class="text-center py-8 text-muted text-sm">No matching keys</td></tr>';return;}
       tbody.innerHTML=filtered.slice(0,100).map(keysPageRow).join(''); lucide.createIcons();
     }
     async function updateActivity(){
@@ -628,7 +628,7 @@ python main.py dashboard --port 5000
     async function revalidateAll(){
       if(!confirm('Re-check all keys against their APIs? This will re-validate ALL keys (valid + invalid, all services).')) return;
       const btn=event.target; btn.disabled=true; const old=btn.innerHTML; btn.innerHTML='...';
-      try{const r=await fetch('/api/keys/revalidate',{method:'POST'}); const data=await r.json(); if(!r.ok){alert(data.error||'Failed');return;} alert(`Re-checked ${data.rechecked} keys`); await refresh();}catch(e){alert('Failed: '+e.message);} finally{btn.disabled=false; btn.innerHTML=old;}
+      try{const r=await fetch('/api/keys/revalidate',{method:'POST'}); const data=await r.json(); if(!r.ok){alert(data.error||'Failed');return;} const msg=data.skipped_redacted?`Re-checked ${data.rechecked} keys. Skipped ${data.skipped_redacted}: ${data.message||'Redacted records cannot be revalidated.'}`:`Re-checked ${data.rechecked} keys`; alert(msg); await refresh();}catch(e){alert('Failed: '+e.message);} finally{btn.disabled=false; btn.innerHTML=old;}
     }
     async function clearInvalidKeys(event){
       const invalidCount=document.getElementById('stat-invalid').textContent.trim();
@@ -639,16 +639,12 @@ python main.py dashboard --port 5000
       targetBtn.disabled=true; const prev=targetBtn.innerHTML; targetBtn.innerHTML='...';
       try{const r=await fetch('/api/keys/clear-invalid',{method:'POST'}); const data=await r.json(); if(!r.ok){alert(data.error||'Failed');return;} alert(`Cleared ${data.cleared} invalid keys`); await refresh();}catch(e){alert('Failed: '+e.message);} finally{targetBtn.disabled=false; targetBtn.innerHTML=prev; lucide.createIcons();}
     }
-    function handleReport(el){
-      const btn=document.createElement('button'); btn.dataset.owner=el.dataset.owner; btn.dataset.repo=el.dataset.repo; btn.dataset.key=el.dataset.key; btn.dataset.service=el.dataset.service; btn.dataset.fileurl=el.dataset.fileurl; btn.dataset.path=el.dataset.path;
-      reportKey(btn);
-    }
     async function reportKey(btn){
-      const owner=btn.dataset.owner, repo=btn.dataset.repo, key=btn.dataset.key, service=btn.dataset.service, fileUrl=btn.dataset.fileurl, path=btn.dataset.path;
+      const owner=btn.dataset.owner, repo=btn.dataset.repo, service=btn.dataset.service, fileUrl=btn.dataset.fileurl, path=btn.dataset.path;
       if(!owner||!repo){alert('Missing repo info');return;}
       const token=prompt('Enter GitHub token (public_repo scope):'); if(!token) return;
       btn.disabled=true; const orig=btn.innerHTML; btn.innerHTML='...';
-      try{const r=await fetch('/api/keys/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner,repo,key,service,file_url:fileUrl,path,token})}); const text=await r.text(); let data; try{data=JSON.parse(text);}catch{data={error:text};} if(data.url){alert('Issue created: '+data.url); window.open(data.url,'_blank');} else{alert('Error: '+(data.error||text.slice(0,200)));}}catch(e){alert('Request failed: '+e.message);}
+      try{const r=await fetch('/api/keys/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({owner,repo,service,file_url:fileUrl,path,token})}); const data=await r.json(); if(data.url){alert('Issue created: '+data.url); window.open(data.url,'_blank');} else{alert('Error: '+(data.error||'Could not submit the report'));}}catch(e){alert('Could not submit the report');}
       btn.disabled=false; btn.innerHTML=orig; lucide.createIcons();
     }
     async function refresh(){
