@@ -630,7 +630,7 @@ python main.py dashboard --port 5000
     async function revalidateAll(){
       if(!confirm('Re-check all keys against their APIs? This will re-validate ALL keys (valid + invalid, all services).')) return;
       const btn=event.target; btn.disabled=true; const old=btn.innerHTML; btn.innerHTML='...';
-      try{const r=await fetch('/api/keys/revalidate',{method:'POST'}); const data=await r.json(); if(!r.ok){alert(data.error||'Failed');return;} alert(`Re-checked ${data.rechecked} keys`); await refresh();}catch(e){alert('Failed: '+e.message);} finally{btn.disabled=false; btn.innerHTML=old;}
+      try{const r=await fetch('/api/keys/revalidate',{method:'POST'}); const data=await r.json(); if(!r.ok){alert(data.error||'Failed');return;} const msg=data.skipped_redacted?`Re-checked ${data.rechecked} keys. Skipped ${data.skipped_redacted}: ${data.message||'Redacted records cannot be revalidated.'}`:`Re-checked ${data.rechecked} keys`; alert(msg); await refresh();}catch(e){alert('Failed: '+e.message);} finally{btn.disabled=false; btn.innerHTML=old;}
     }
     async function clearInvalidKeys(event){
       const invalidCount=document.getElementById('stat-invalid').textContent.trim();

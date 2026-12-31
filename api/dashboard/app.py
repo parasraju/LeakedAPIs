@@ -2,11 +2,15 @@ import logging
 import sys
 import threading
 import time
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
 from flask import Flask, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
+
+from api.db import REDACTED_VALUE, is_redacted_value
 
 logger = logging.getLogger(__name__)
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -54,30 +58,54 @@ def revalidate():
     # fetch all keys (covers both valid and invalid, all services)
     keys = _db.get_keys(limit=10000)
     count = 0
+    skipped = 0
     for k in keys:
+        raw_key = k.get("key")
+        if not isinstance(raw_key, str) or not raw_key.strip() or is_redacted_value(raw_key):
+            skipped += 1
+            continue
         validator = VALIDATORS.get(k["service"])
         if not validator:
-            logger.warning("No validator for service %s, skipping %s", k["service"], k["key"][:12])
+            logger.warning(
+                "No validator for service %s, skipping %s", k["service"], REDACTED_VALUE
+            )
             continue
         try:
-            valid = validator(k["key"])
+            valid = validator(raw_key)
         except Exception as e:
             logger.exception("Validator crashed for %s: %s", k["service"], e)
             valid = False
         # always update DB so invalid -> valid and valid -> invalid both persist
         _db.add_key(
-            key=k["key"],
+            key=raw_key,
             service=k["service"],
             valid=valid,
-            file_url=k.get("file_url", ""),
-            repo=k.get("repo", ""),
-            owner=k.get("owner", ""),
-            repo_url=k.get("repo_url", ""),
-            path=k.get("path", ""),
+            file_url=k.get("file_url") or "",
+            repo=k.get("repo") or "",
+            owner=k.get("owner") or "",
+            repo_url=k.get("repo_url") or "",
+            path=k.get("path") or "",
         )
         status = "Valid" if valid else "Invalid"
-        _db.add_activity(f"{k['service']}: {status} (re-check) {k['key'][:12]}...", "info" if valid else "warning")
+        _db.add_activity(
+            f"{k['service']}: {status} (re-check) {REDACTED_VALUE}",
+            "info" if valid else "warning",
+        )
         count += 1
+    if skipped:
+        message = "Redacted records cannot be revalidated."
+        _db.add_activity(
+            f"Re-checked {count} keys; skipped {skipped} redacted record(s) "
+            "(redacted records cannot be revalidated).",
+            "info",
+        )
+        return jsonify(
+            {
+                "rechecked": count,
+                "skipped_redacted": skipped,
+                "message": message,
+            }
+        )
     _db.add_activity(f"Re-checked {count} keys", "info")
     return jsonify({"rechecked": count})
 
@@ -229,6 +257,17 @@ def rate_limit():
     return jsonify(_rate_cache)
 
 
+def _make_scan_result_path(db) -> Path:
+    """Return a fresh, non-existing JSON output path alongside the dashboard DB."""
+    db_path = getattr(db, "db_path", None)
+    base_dir = Path(db_path).parent if db_path else Path(".")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    while True:
+        candidate = base_dir / f"found_keys_{timestamp}_{uuid.uuid4().hex[:8]}.json"
+        if not candidate.exists():
+            return candidate
+
+
 def _start_scan(tokens, max_pages=0):
     global _scanner_thread, _scanner_status, _stop_event, _scan_tokens
 
@@ -254,9 +293,10 @@ def _start_scan(tokens, max_pages=0):
             from ApiInstructor import Scanner, TokenConfig
 
             config = TokenConfig(tokens=tokens)
+            result_path = _make_scan_result_path(_db)
             scanner = Scanner(
                 config=config,
-                result_file="found_keys.json",
+                result_file=str(result_path),
                 db=_db,
                 stop_event=_stop_event,
                 max_pages=max_pages,
