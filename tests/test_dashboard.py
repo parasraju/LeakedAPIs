@@ -385,3 +385,28 @@ def test_consecutive_dashboard_scans_use_fresh_output_and_keep_legacy_json(
     assert hashlib.sha256(legacy_file.read_bytes()).hexdigest() == before_legacy_hash
     activity_messages = [a["message"] for a in dash_app._db.get_activity(limit=20)]
     assert all("crashed" not in m.lower() and "error" not in m.lower() for m in activity_messages)
+
+
+def test_uncaught_dashboard_exception_returns_generic_500_without_marker(
+    dash_app, client, monkeypatch, caplog
+):
+    marker = "DEMO_INTERNAL_EXCEPTION_MARKER_707"
+
+    def boom():
+        raise RuntimeError(f"Simulated internal failure: {marker}")
+
+    monkeypatch.setattr(dash_app._db, "get_stats", boom)
+
+    response = client.get("/api/stats")
+    assert response.status_code == 500
+    assert response.get_json() == {"error": "Internal server error"}
+    assert marker not in response.get_data(as_text=True)
+    assert marker not in caplog.text
+
+
+def test_http_exceptions_preserve_status_codes(client):
+    not_found = client.get("/api/does-not-exist-for-error-test")
+    assert not_found.status_code == 404
+
+    method_not_allowed = client.get("/api/keys/clear-invalid")
+    assert method_not_allowed.status_code == 405
