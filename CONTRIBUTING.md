@@ -16,11 +16,13 @@ Fork the repository, clone your fork, and create a branch from `main`. From the 
 python -m venv .venv
 ```
 
-Activate the environment with `source .venv/bin/activate` on macOS/Linux or `.\.venv\Scripts\Activate.ps1` in Windows PowerShell. Install the declared dependencies:
+Activate the environment with `source .venv/bin/activate` on macOS/Linux or `.\.venv\Scripts\Activate.ps1` in Windows PowerShell. Install the declared runtime and development dependencies:
 
 ```sh
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -r requirements-dev.txt
 ```
+
+`requirements.txt` holds runtime dependencies only; `requirements-dev.txt` adds `pytest` for the test suite.
 
 Follow the formatting of adjacent Python files. Avoid unnecessary new dependencies. Use the existing test suite for your change, without real credentials or network access; if a test needs a response, mock it locally. For documentation, preview Markdown and verify links.
 
