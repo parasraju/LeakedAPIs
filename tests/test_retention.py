@@ -591,3 +591,131 @@ def test_out_of_range_retention_days_raises_validation_error(tmp_path, caplog):
     assert code == 1
     assert "out of range" in caplog.text.lower()
     assert _sha256(db_path) == before_hash
+
+
+def test_wal_only_legacy_schema_refused_and_no_disk_copy_when_deserialize_unavailable(
+    tmp_path, monkeypatch
+):
+    import tempfile
+
+    import api.retention as retention_mod
+
+    # Main file stays empty of tables; legacy keys table exists ONLY in committed -wal.
+    src_dir = tmp_path / "src_wal_only_legacy"
+    src_dir.mkdir()
+    src_db = src_dir / "wal_only_legacy.db"
+    marker = "DEMO_WAL_ONLY_LEGACY_MARKER"
+    conn = sqlite3.connect(str(src_db))
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA wal_autocheckpoint=0")
+    conn.executescript(
+        """
+        CREATE TABLE keys (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            key TEXT NOT NULL UNIQUE,
+            service TEXT NOT NULL
+        );
+        CREATE TABLE scan_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            query TEXT,
+            scanned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE activity_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            message TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """
+    )
+    conn.execute("INSERT INTO keys (key, service) VALUES (?, ?)", (marker, "Legacy"))
+    conn.commit()
+    db_bytes = src_db.read_bytes()
+    wal_bytes = Path(f"{src_db}-wal").read_bytes()
+    conn.close()
+
+    stage_dir = tmp_path / "staged_wal_only_legacy"
+    stage_dir.mkdir()
+    target_db = stage_dir / "wal_only_legacy.db"
+    target_wal = Path(f"{target_db}-wal")
+    target_db.write_bytes(db_bytes)
+    target_wal.write_bytes(wal_bytes)
+
+    before_files = sorted(p.name for p in stage_dir.iterdir())
+    before_db_hash = _sha256(target_db)
+    before_wal_hash = _sha256(target_wal)
+
+    # With native deserialize: refuses legacy schema visible only in -wal without creating -shm.
+    for apply_flag in (False, True):
+        with pytest.raises(RetentionCleanupError, match="record_id") as exc_info:
+            prune_history(target_db, RETENTION_DAYS, apply=apply_flag, now=FIXED_NOW)
+        assert marker not in str(exc_info.value)
+        assert sorted(p.name for p in stage_dir.iterdir()) == before_files
+        assert not Path(f"{target_db}-shm").exists()
+        assert _sha256(target_db) == before_db_hash
+        assert _sha256(target_wal) == before_wal_hash
+
+    # Simulate Python 3.10 without deserialize(): must fail safely without copying to temp dir.
+    def _forbid_mkdtemp(*args, **kwargs):
+        raise AssertionError("Temporary directory copy must not be used for WAL inspection.")
+
+    monkeypatch.setattr(retention_mod, "_supports_in_memory_deserialize", lambda: False)
+    monkeypatch.setattr(tempfile, "mkdtemp", _forbid_mkdtemp)
+
+    for apply_flag in (False, True):
+        with pytest.raises(RetentionCleanupError, match="Cannot safely inspect") as exc_info:
+            prune_history(target_db, RETENTION_DAYS, apply=apply_flag, now=FIXED_NOW)
+        assert marker not in str(exc_info.value)
+        assert sorted(p.name for p in stage_dir.iterdir()) == before_files
+        assert not Path(f"{target_db}-shm").exists()
+        assert _sha256(target_db) == before_db_hash
+        assert _sha256(target_wal) == before_wal_hash
+
+
+def test_concurrent_wal_change_during_snapshot_fails_safely(tmp_path, monkeypatch):
+    import api.retention as retention_mod
+
+    src_dir = tmp_path / "src_concurrent"
+    src_dir.mkdir()
+    src_db = src_dir / "concurrent.db"
+    db = Database(str(src_db))
+    db.initialize()
+    db._conn.execute(
+        "INSERT INTO activity_log (message, level, created_at) VALUES (?, ?, ?)",
+        ("DEMO_CONCURRENT_ACT", "info", "2026-04-01T00:00:00Z"),
+    )
+    db._conn.commit()
+    db_bytes = src_db.read_bytes()
+    wal_bytes = Path(f"{src_db}-wal").read_bytes()
+    db.close()
+
+    stage_dir = tmp_path / "staged_concurrent"
+    stage_dir.mkdir()
+    target_db = stage_dir / "concurrent.db"
+    target_wal = Path(f"{target_db}-wal")
+    target_db.write_bytes(db_bytes)
+    target_wal.write_bytes(wal_bytes)
+
+    before_files = sorted(p.name for p in stage_dir.iterdir())
+    before_db_hash = _sha256(target_db)
+    before_wal_hash = _sha256(target_wal)
+
+    tick = 0
+    real_sig = retention_mod._file_signature
+
+    def _changing_sig(path: Path):
+        nonlocal tick
+        sig = real_sig(path)
+        if sig is None:
+            return None
+        tick += 1
+        return (sig[0], sig[1] + tick, sig[2])
+
+    monkeypatch.setattr(retention_mod, "_file_signature", _changing_sig)
+
+    with pytest.raises(RetentionCleanupError, match="concurrently"):
+        prune_history(target_db, RETENTION_DAYS, apply=False, now=FIXED_NOW)
+
+    assert sorted(p.name for p in stage_dir.iterdir()) == before_files
+    assert not Path(f"{target_db}-shm").exists()
+    assert _sha256(target_db) == before_db_hash
+    assert _sha256(target_wal) == before_wal_hash

@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import logging
-import shutil
 import sqlite3
 import struct
-import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -106,8 +104,14 @@ def _wal_checksum(data: bytes, big_endian: bool, s0: int = 0, s1: int = 0) -> tu
 
 def _merge_wal_in_memory(db_bytes: bytes, wal_bytes: bytes) -> bytes | None:
     """Apply committed WAL frames onto a copy of ``db_bytes`` without touching disk."""
+    if not wal_bytes:
+        merged = bytearray(db_bytes)
+        if len(merged) >= 20 and merged[:16] == b"SQLite format 3\x00":
+            merged[18] = 1
+            merged[19] = 1
+        return bytes(merged)
     if len(wal_bytes) < 32:
-        return db_bytes
+        return None
     magic, version, page_size, _ckpt, salt1, salt2, hdr_c0, hdr_c1 = struct.unpack_from(
         ">8I", wal_bytes, 0
     )
@@ -149,20 +153,18 @@ def _merge_wal_in_memory(db_bytes: bytes, wal_bytes: bytes) -> bytes | None:
             committed_db_pages = db_pages
         offset += frame_size
 
-    if committed_db_pages is None:
-        return db_bytes
-
     merged = bytearray(db_bytes)
-    target_len = committed_db_pages * page_size
-    if len(merged) < target_len:
-        merged.extend(b"\x00" * (target_len - len(merged)))
-    elif len(merged) > target_len:
-        del merged[target_len:]
+    if committed_db_pages is not None:
+        target_len = committed_db_pages * page_size
+        if len(merged) < target_len:
+            merged.extend(b"\x00" * (target_len - len(merged)))
+        elif len(merged) > target_len:
+            del merged[target_len:]
 
-    for pgno, page_data in committed.items():
-        if pgno <= committed_db_pages:
-            start = (pgno - 1) * page_size
-            merged[start : start + page_size] = page_data
+        for pgno, page_data in committed.items():
+            if pgno <= committed_db_pages:
+                start = (pgno - 1) * page_size
+                merged[start : start + page_size] = page_data
 
     # Switch journal format bytes from WAL (2, 2) to rollback (1, 1) for deserialize().
     if len(merged) >= 20 and merged[:16] == b"SQLite format 3\x00":
@@ -170,6 +172,55 @@ def _merge_wal_in_memory(db_bytes: bytes, wal_bytes: bytes) -> bytes | None:
         merged[19] = 1
 
     return bytes(merged)
+
+
+def _supports_in_memory_deserialize() -> bool:
+    return hasattr(sqlite3.Connection, "deserialize")
+
+
+def _file_signature(path: Path) -> tuple[int, int, int] | None:
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        return None
+    return (st.st_size, st.st_mtime_ns, st.st_ino)
+
+
+def _read_consistent_wal_snapshot(
+    db_path: Path,
+    wal_path: Path,
+    shm_path: Path,
+    max_attempts: int = 3,
+) -> tuple[bytes, bytes]:
+    concurrent_msg = (
+        "Database changed concurrently while taking a read-only snapshot; retry when idle."
+    )
+    for _ in range(max_attempts):
+        db_sig_before = _file_signature(db_path)
+        wal_sig_before = _file_signature(wal_path)
+        shm_before = shm_path.exists()
+        if db_sig_before is None or wal_sig_before is None or shm_before:
+            raise RetentionCleanupError(concurrent_msg)
+
+        try:
+            db_bytes = db_path.read_bytes()
+            wal_bytes = wal_path.read_bytes()
+        except OSError as exc:
+            raise RetentionCleanupError("Unable to open database in read-only mode.") from exc
+
+        db_sig_after = _file_signature(db_path)
+        wal_sig_after = _file_signature(wal_path)
+        shm_after = shm_path.exists()
+        if (
+            db_sig_before == db_sig_after
+            and wal_sig_before == wal_sig_after
+            and not shm_after
+            and len(db_bytes) == db_sig_before[0]
+            and len(wal_bytes) == wal_sig_before[0]
+        ):
+            return db_bytes, wal_bytes
+
+    raise RetentionCleanupError(concurrent_msg)
 
 
 def _open_uri_readonly(uri: str) -> sqlite3.Connection:
@@ -209,62 +260,32 @@ def _readonly_connection(resolved_path: Path) -> Iterator[sqlite3.Connection]:
                 conn.close()
             return
 
-        if hasattr(sqlite3.Connection, "deserialize"):
-            try:
-                db_bytes = resolved_path.read_bytes()
-                wal_bytes = wal_path.read_bytes()
-            except OSError as exc:
-                raise RetentionCleanupError("Unable to open database in read-only mode.") from exc
+        if not _supports_in_memory_deserialize():
+            raise RetentionCleanupError(
+                "Cannot safely inspect an uncheckpointed WAL database without an existing "
+                "-shm file in this Python version."
+            )
 
-            merged = _merge_wal_in_memory(db_bytes, wal_bytes)
-            if merged is None:
-                raise RetentionCleanupError("Database file is not a readable SQLite database.")
+        db_bytes, wal_bytes = _read_consistent_wal_snapshot(resolved_path, wal_path, shm_path)
+        merged = _merge_wal_in_memory(db_bytes, wal_bytes)
+        if merged is None:
+            raise RetentionCleanupError("Database file is not a readable SQLite database.")
 
-            conn = sqlite3.connect(":memory:")
-            try:
-                if merged:
-                    conn.deserialize(merged)
-                conn.execute("PRAGMA query_only=ON")
-            except sqlite3.Error as exc:
-                conn.close()
-                raise RetentionCleanupError(
-                    "Database file is not a readable SQLite database."
-                ) from exc
-
-            try:
-                yield conn
-            finally:
-                conn.close()
-            return
-
-        # Python 3.10 fallback: fail fast on legacy DBs before staging in a temp directory.
-        probe = _open_uri_readonly(f"{resolved_path.as_uri()}?mode=ro&immutable=1")
+        conn = sqlite3.connect(":memory:")
         try:
-            ensure_minimized_schema_compatible(probe)
-        except RuntimeError as exc:
-            raise RetentionCleanupError(str(exc)) from exc
+            if merged:
+                conn.deserialize(merged)
+            conn.execute("PRAGMA query_only=ON")
         except sqlite3.Error as exc:
+            conn.close()
             raise RetentionCleanupError(
                 "Database file is not a readable SQLite database."
             ) from exc
-        finally:
-            probe.close()
 
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_db = Path(tmp_dir) / resolved_path.name
-            tmp_wal = Path(f"{tmp_db}-wal")
-            try:
-                shutil.copy2(resolved_path, tmp_db)
-                shutil.copy2(wal_path, tmp_wal)
-            except OSError as exc:
-                raise RetentionCleanupError(
-                    "Unable to open database in read-only mode."
-                ) from exc
-            conn = _open_uri_readonly(f"{tmp_db.resolve().as_uri()}?mode=ro")
-            try:
-                yield conn
-            finally:
-                conn.close()
+        try:
+            yield conn
+        finally:
+            conn.close()
         return
 
     if (has_wal and has_shm) or has_journal:
