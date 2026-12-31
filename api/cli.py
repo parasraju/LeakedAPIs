@@ -7,6 +7,7 @@ import sys
 
 from .db import Database
 from .patterns import SERVICES
+from .retention import RetentionCleanupError, prune_history
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +15,20 @@ logger = logging.getLogger(__name__)
 def _out(*parts) -> None:
     """CLI output (print is intentional for a command-line tool)."""
     print(*parts)  # noqa: T201
+
+
+def _positive_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "Retention period (--days) must be a positive integer."
+        ) from exc
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError(
+            "Retention period (--days) must be a positive integer."
+        )
+    return parsed
 
 
 def parse_args(argv=None):
@@ -100,6 +115,33 @@ def parse_args(argv=None):
         "--key", default=None, help="API key to validate (falls back to env var)"
     )
     validate.add_argument("--json", action="store_true", help="Output as JSON")
+
+    prune = sub.add_parser(
+        "prune-history",
+        help="Preview or prune old local scan_log and activity_log entries (opt-in)",
+    )
+    prune.add_argument(
+        "--db",
+        required=True,
+        help="Explicit path to the local SQLite database file",
+    )
+    prune.add_argument(
+        "--days",
+        required=True,
+        type=_positive_int,
+        help="Positive retention period in days; delete rows strictly older than UTC cutoff",
+    )
+    prune.add_argument(
+        "--apply",
+        action="store_true",
+        default=False,
+        help="Apply deletions in one SQLite transaction (omit for a read-only preview)",
+    )
+    prune.add_argument(
+        "--json",
+        action="store_true",
+        help="Output counts and cutoff metadata as JSON",
+    )
 
     return parser.parse_args(argv)
 
@@ -236,6 +278,33 @@ def run_validate(args):
             _out(f"{pid:<14} {h['status']:<22} {h.get('message', '')}")
 
 
+def run_prune_history(args, *, now=None) -> int:
+    try:
+        result = prune_history(args.db, args.days, apply=args.apply, now=now)
+    except (FileNotFoundError, ValueError, RetentionCleanupError) as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        _emit(result.to_dict(), True)
+        return 0
+
+    if result.mode == "preview":
+        mode_label = "preview (read-only; pass --apply to delete)"
+        verb = "eligible"
+    else:
+        mode_label = "applied (committed in one transaction)"
+        verb = "deleted"
+
+    _out(f"Mode: {mode_label}")
+    _out(f"Retention: {result.retention_days} day(s)")
+    _out(f"Cutoff (UTC): {result.cutoff_utc}")
+    _out(f"scan_log: {result.scan_log} row(s) {verb}")
+    _out(f"activity_log: {result.activity_log} row(s) {verb}")
+    _out(f"Total: {result.total} row(s) {verb}")
+    return 0
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     args = parse_args()
@@ -275,9 +344,15 @@ def main():
     elif args.mode == "validate":
         run_validate(args)
 
+    elif args.mode == "prune-history":
+        code = run_prune_history(args)
+        if code != 0:
+            sys.exit(code)
+
     else:
         logger.error(
-            "Use: api-instructor scan ...  |  dashboard ...  |  providers  |  models  |  keys  |  validate <provider>"
+            "Use: api-instructor scan ...  |  dashboard ...  |  providers  |  models  |  "
+            "keys  |  validate <provider>  |  prune-history --db <path> --days <n>"
         )
         sys.exit(1)
 

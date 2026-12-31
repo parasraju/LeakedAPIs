@@ -24,6 +24,8 @@ New local records created by `Database` (`api/db.py`), `Scanner.save_results` (`
 - Non-sensitive metadata is preserved: `service`/`type`, `owner`, `repo`, `path`, URLs with sensitive query parameters and embedded secret path segments redacted, `valid`, `severity`, `cluster_id` (derived only from sanitized `service`/`repo`/`path`), `content_hash`, and timestamps. Allowed string fields are also scrubbed of any known raw secret value before persistence.
 - Local `activity_log`, `scan_log`, and `scan_progress` writes are scrubbed before persistence so known secrets, preview snippets, credential assignments, and sensitive URL query parameters are replaced with `[REDACTED]`.
 
+The optional `prune-history` CLI command performs ordinary SQLite row deletion on `scan_log` and `activity_log` only (defaulting to a read-only preview and requiring `--apply` to delete). It refuses missing files and unsupported legacy schemas without creating or modifying files, and is not a substitute for credential revocation, secure disk erasure, or manual legacy file cleanup.
+
 ### Compatibility with legacy local data
 
 Older databases used `key TEXT NOT NULL UNIQUE` and could retain raw credential values in `keys`, `blocked_keys`, or `activity_log`, and older `found_keys.json` files retained raw `"key"` values.
