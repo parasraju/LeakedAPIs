@@ -255,7 +255,7 @@
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 overflow-y-auto">
           <div class="card p-5 space-y-3">
             <h3 class="font-medium flex items-center gap-2"><i data-lucide="palette" class="w-4 h-4"></i> Appearance</h3>
-            <div class="flex items-center justify-between py-3 border-t border-hairline"><span class="text-sm">Dark Mode</span><button onclick="toggleTheme()" class="relative w-11 h-6 rounded-full bg-stone-200 dark:bg-stone-700 transition-colors focus-visible:outline-none focus-visible:ring-2" aria-label="Toggle dark mode"><span id="theme-dot" class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform"></span></button></div>
+            <div class="flex items-center justify-between py-3 border-t border-hairline"><span class="text-sm">Dark Mode</span><button id="theme-toggle-settings" onclick="toggleTheme()" class="relative w-11 h-6 rounded-full bg-stone-200 dark:bg-stone-700 transition-colors focus-visible:outline-none focus-visible:ring-2" aria-label="Toggle dark mode" aria-pressed="false"><span id="theme-dot" class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform"></span></button></div>
             <div class="flex items-center justify-between py-2 border-t border-hairline"><span class="text-sm">Notifications</span><span class="text-xs text-muted">Toast + Activity</span></div>
             <p class="text-xs text-muted">Dark mode respects 4.5:1 contrast per UX guidelines. Toggle persists via localStorage.</p>
           </div>
@@ -368,10 +368,17 @@ python main.py dashboard --port 5000
     function parseDate(s){if(!s)return null;let t=s.trim();if(t.endsWith('Z')||/[+-]\d{2}:\d{2}$/.test(t)){const d=new Date(t);return isNaN(d)?null:d;}if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(t)){t=t.replace(' ','T')+'Z';const d=new Date(t);return isNaN(d)?null:d;}const d=new Date(t);return isNaN(d)?null:d;}
     function toggleSidebar(){const sb=document.getElementById('sidebar'),ov=document.getElementById('sidebar-overlay');const open=sb.classList.contains('-translate-x-full');sb.classList.toggle('-translate-x-full',!open);ov.classList.toggle('hidden',!open);}
     function toggleTokenVisibility(){const inp=document.getElementById('scan-tokens'),icon=document.getElementById('eye-icon');const isPass=inp.type==='password';inp.type=isPass?'text':'password';icon.setAttribute('data-lucide',isPass?'eye-off':'eye');lucide.createIcons();}
+    function readStoredTheme(){try{return window.localStorage.getItem('theme');}catch(_){return null;}}
+    function writeStoredTheme(value){try{window.localStorage.setItem('theme',value);}catch(_){}}
+    function syncThemeControls(isDark){
+      const dot=document.getElementById('theme-dot');
+      if(dot) dot.style.transform=isDark?'translateX(20px)':'translateX(0)';
+      document.querySelectorAll('button[onclick="toggleTheme()"]').forEach(btn=>btn.setAttribute('aria-pressed',String(isDark)));
+    }
     function toggleTheme(){
       const isDark=document.documentElement.classList.toggle('dark');
-      localStorage.setItem('theme',isDark?'dark':'light');
-      const dot=document.getElementById('theme-dot'); if(dot) dot.style.transform=isDark?'translateX(20px)':'translateX(0)';
+      writeStoredTheme(isDark?'dark':'light');
+      syncThemeControls(isDark);
       lucide.createIcons();
     }
     function filterDocs(){
@@ -381,7 +388,12 @@ python main.py dashboard --port 5000
         card.style.display=text.includes(q)?'':'none';
       });
     }
-    (function(){if(localStorage.getItem('theme')==='dark'){document.documentElement.classList.add('dark');setTimeout(()=>{const d=document.getElementById('theme-dot');if(d)d.style.transform='translateX(20px)';},50);}})();
+    (function(){
+      const isDark=readStoredTheme()==='dark';
+      document.documentElement.classList.toggle('dark',isDark);
+      syncThemeControls(isDark);
+      setTimeout(()=>syncThemeControls(document.documentElement.classList.contains('dark')),50);
+    })();
     function showPage(name){
       document.querySelectorAll('[id^="page-"]').forEach(el=>el.classList.add('hidden'));
       const target=document.getElementById('page-'+name); if(target) target.classList.remove('hidden');
