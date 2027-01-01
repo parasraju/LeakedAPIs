@@ -40,7 +40,7 @@ def test_theme_initialization(saved_theme, expected_dark, tmp_path):
         saved_theme=saved_theme,
         storage_error=None,
         expected_dark=expected_dark,
-        toggle_after_init=False,
+        toggle_after_init=True,
         tmp_path=tmp_path,
     )
 
