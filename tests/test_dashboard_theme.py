@@ -45,12 +45,27 @@ def test_theme_initialization(saved_theme, expected_dark, tmp_path):
     )
 
 
-@pytest.mark.parametrize("storage_error", ["read", "write"])
-def test_theme_works_when_storage_throws(storage_error, tmp_path):
+@pytest.mark.parametrize(
+    ("storage_error", "saved_theme", "expected_dark"),
+    [
+        # Read failure: saved preference cannot be accessed.
+        ("read", None, False),
+
+        # Write failure: saved preference can still be read.
+        ("write", "light", False),
+        ("write", "dark", True),
+    ],
+)
+def test_theme_works_when_storage_throws(
+    storage_error,
+    saved_theme,
+    expected_dark,
+    tmp_path,
+):
     run_theme_test(
-        saved_theme=None,
+        saved_theme=saved_theme,
         storage_error=storage_error,
-        expected_dark=False,
+        expected_dark=expected_dark,
         toggle_after_init=True,
         tmp_path=tmp_path,
     )
@@ -73,19 +88,19 @@ def run_theme_test(
     theme_end = full_script.index("function filterDocs", theme_start)
 
     theme_init_start = full_script.index(
-    "(function () {",
-    theme_end,
-)
+        "(function () {",
+        theme_end,
+    )
 
     theme_init_end = full_script.index(
-    "})();",
-    theme_init_start,
-) + len("})();")
+        "})();",
+        theme_init_start,
+    ) + len("})();")
 
     script_src = (
-    full_script[theme_start:theme_end]
-    + full_script[theme_init_start:theme_init_end]
-)
+        full_script[theme_start:theme_end]
+        + full_script[theme_init_start:theme_init_end]
+    )
 
     harness = r"""
 const assert = require('node:assert/strict');
@@ -127,8 +142,12 @@ function makeElement(id) {
             return this.attributes[name] ?? null;
         },
         addEventListener() {},
-        querySelector() { return null; },
-        closest() { return this; },
+        querySelector() {
+            return null;
+        },
+        closest() {
+            return this;
+        },
     };
 }
 
@@ -145,15 +164,23 @@ const documentElement = {
 const config = __CONFIG__;
 
 const storage = {
-    getItem() {
+    theme: config.savedTheme,
+
+    getItem(key) {
         if (config.storageError === 'read') {
             throw new Error('Storage read unavailable');
         }
-        return config.savedTheme;
+
+        return key === 'theme' ? this.theme : null;
     },
-    setItem() {
+
+    setItem(key, value) {
         if (config.storageError === 'write') {
             throw new Error('Storage write unavailable');
+        }
+
+        if (key === 'theme') {
+            this.theme = String(value);
         }
     },
 };
@@ -174,7 +201,9 @@ const sandbox = {
         }),
     },
     localStorage: storage,
-    lucide: { createIcons() {} },
+    lucide: {
+        createIcons() {},
+    },
     console,
     setTimeout: () => 1,
     setInterval: () => 1,
@@ -218,26 +247,38 @@ assert.equal(
 if (config.toggleAfterInit) {
     sandbox.toggleTheme();
 
+    const expectedAfterToggle = !config.expectedDark;
+
     assert.equal(
         documentElement.classList.contains('dark'),
-        true,
-        'Theme should switch even when storage is unavailable'
+        expectedAfterToggle,
+        'Theme should switch in the opposite direction'
     );
 
     assert.equal(
         elements['theme-toggle'].getAttribute('aria-pressed'),
-        'true'
+        String(expectedAfterToggle)
     );
 
     assert.equal(
         elements['settings-theme-toggle'].getAttribute('aria-pressed'),
-        'true'
+        String(expectedAfterToggle)
     );
 
     assert.equal(
         elements['theme-dot'].style.transform,
-        'translateX(20px)'
+        expectedAfterToggle
+            ? 'translateX(20px)'
+            : 'translateX(0)'
     );
+
+    if (config.storageError === null) {
+        assert.equal(
+            storage.theme,
+            expectedAfterToggle ? 'dark' : 'light',
+            'Theme preference should persist in browser storage'
+        );
+    }
 }
 
 console.log('OK');
@@ -248,6 +289,7 @@ console.log('OK');
                 "savedTheme": saved_theme,
                 "storageError": storage_error,
                 "expectedDark": expected_dark,
+                "toggleAfterInit": toggle_after_init,
             }
         ),
     )
