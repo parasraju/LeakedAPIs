@@ -20,9 +20,9 @@ def dash_module():
         ("127.0.0.2", "127.0.0.2"),
         ("::1", "::1"),
         ("[::1]", "::1"),
-        ("localhost", "localhost"),
-        ("LOCALHOST", "localhost"),
-        ("localhost.", "localhost"),
+        ("localhost", "127.0.0.1"),
+        ("LOCALHOST", "127.0.0.1"),
+        ("localhost.", "127.0.0.1"),
     ],
 )
 def test_start_dashboard_allows_loopback_hosts(dash_module, raw_host: str, expected: str) -> None:
@@ -50,6 +50,10 @@ def test_start_dashboard_defaults_to_ipv4_loopback(dash_module) -> None:
         "10.0.0.1",
         "example.com",
         "127.0.0.1:5000",
+        "::1%eth0",
+        "[::1%eth0]",
+        "::ffff:127.0.0.1",
+        "[::ffff:127.0.0.1]",
         "",
         "   ",
         None,
@@ -65,3 +69,34 @@ def test_start_dashboard_rejects_non_loopback_hosts_before_startup(dash_module, 
             dash_module.start_dashboard(fake_db, host=bad_host, port=5000, tokens=["DEMO_ONLY_NOT_A_KEY"])
     mock_run.assert_not_called()
     mock_scan.assert_not_called()
+
+
+def test_cli_dashboard_rejects_invalid_host_before_db_and_scanner() -> None:
+    cli = importlib.import_module("api.cli")
+    bad_host = "192.0.2.99"
+    with (
+        patch("sys.argv", ["api-instructor", "dashboard", "--host", bad_host, "--tokens", "DEMO_ONLY_NOT_A_KEY"]),
+        patch.object(cli, "Database") as mock_db,
+        patch("threading.Thread") as mock_thread,
+        patch("api.dashboard.app.start_dashboard") as mock_start,
+    ):
+        with pytest.raises(SystemExit) as exc_info:
+            cli.main()
+    message = str(exc_info.value)
+    assert "loopback" in message
+    assert bad_host not in message
+    mock_db.assert_not_called()
+    mock_thread.assert_not_called()
+    mock_start.assert_not_called()
+
+
+def test_api_instructor_start_dashboard_rejects_invalid_host_before_db_init() -> None:
+    instructor = importlib.import_module("ApiInstructor")
+    with (
+        patch("api.db.Database") as mock_db,
+        patch("api.dashboard.app.start_dashboard") as mock_start,
+    ):
+        with pytest.raises(ValueError, match="loopback"):
+            instructor.start_dashboard(host="::1%eth0", port=5000, db_path="unused.db")
+    mock_db.assert_not_called()
+    mock_start.assert_not_called()

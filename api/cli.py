@@ -250,6 +250,13 @@ def main():
         run_scanner(args, db)
 
     elif args.mode == "dashboard":
+        from api.dashboard.app import start_dashboard, validate_loopback_host
+
+        try:
+            validated_host = validate_loopback_host(args.host)
+        except ValueError as exc:
+            sys.exit(str(exc))
+
         db = Database(args.output)
         db.initialize()
 
@@ -260,9 +267,7 @@ def main():
             t = threading.Thread(target=run_scanner, args=(scan_args, db), daemon=True)
             t.start()
 
-        from api.dashboard.app import start_dashboard
-
-        start_dashboard(db, host=args.host, port=args.port)
+        start_dashboard(db, host=validated_host, port=args.port)
 
     elif args.mode == "providers":
         run_providers(args.json)

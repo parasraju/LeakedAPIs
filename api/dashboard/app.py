@@ -485,31 +485,30 @@ def handle_uncaught(e):
 
 
 def validate_loopback_host(host) -> str:
-    """Permit only loopback binding addresses for the local dashboard."""
+    """Permit only canonical loopback binding addresses for the local dashboard."""
+    msg = "Dashboard binding is restricted to loopback addresses (127.0.0.1, ::1, or localhost)."
     if not isinstance(host, str):
-        raise ValueError(
-            "Dashboard binding is restricted to loopback addresses (127.0.0.1, ::1, or localhost)."
-        )
+        raise ValueError(msg)
     candidate = host.strip()
     if not candidate:
-        raise ValueError(
-            "Dashboard binding is restricted to loopback addresses (127.0.0.1, ::1, or localhost)."
-        )
+        raise ValueError(msg)
     if candidate.startswith("[") and candidate.endswith("]"):
         candidate = candidate[1:-1]
+    if "%" in candidate:
+        raise ValueError(msg)
     lowered = candidate.lower().rstrip(".")
     if lowered == "localhost":
-        return "localhost"
+        return "127.0.0.1"
     try:
         addr = ipaddress.ip_address(candidate)
     except ValueError as exc:
-        raise ValueError(
-            "Dashboard binding is restricted to loopback addresses (127.0.0.1, ::1, or localhost)."
-        ) from exc
+        raise ValueError(msg) from exc
+    if getattr(addr, "scope_id", None) is not None:
+        raise ValueError(msg)
+    if getattr(addr, "ipv4_mapped", None) is not None:
+        raise ValueError(msg)
     if not addr.is_loopback:
-        raise ValueError(
-            "Dashboard binding is restricted to loopback addresses (127.0.0.1, ::1, or localhost)."
-        )
+        raise ValueError(msg)
     return str(addr)
 
 

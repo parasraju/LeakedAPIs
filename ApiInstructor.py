@@ -639,12 +639,13 @@ class Scanner:
 
 def start_dashboard(host="127.0.0.1", port=5000, db_path="found_keys.db", tokens=None):
     from api.db import Database
-    from api.dashboard.app import start_dashboard as _run_dash
+    from api.dashboard.app import start_dashboard as _run_dash, validate_loopback_host
 
+    validated_host = validate_loopback_host(host)
     db = Database(db_path)
     db.initialize()
 
-    _run_dash(db, host=host, port=port, tokens=tokens)
+    _run_dash(db, host=validated_host, port=port, tokens=tokens)
 
 
 if __name__ == "__main__":
