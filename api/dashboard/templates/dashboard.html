@@ -277,7 +277,17 @@
             <div class="flex gap-2 mt-4"><span class="text-xs bg-white text-stone-900 px-3 py-1 rounded-full font-medium">Quick Start 2 min</span><span class="text-xs border border-white/20 text-white px-3 py-1 rounded-full">24 services</span><span class="text-xs border border-white/20 text-white px-3 py-1 rounded-full">5000 req/hr</span></div>
           </div>
           <div class="px-6 py-3 bg-stone-50 dark:bg-stone-800/50 border-t border-hairline flex items-center gap-2 text-xs">
-            <div class="relative flex-1 max-w-md"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i><input id="docs-search" placeholder="Search docs..." class="input w-full h-8 pl-9 pr-3 text-sm" oninput="filterDocs()"></div>
+            <div class="relative flex-1 max-w-md"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i><input id="docs-search" type="search" placeholder="Search docs..." 
+       class="input w-full h-8 pl-9 pr-3 text-sm"
+       oninput="filterDocs()" aria-label="Search documentation">
+</div>
+<button type="button" onclick="clearDocsSearch()"
+        class="text-xs px-3 py-1 rounded-lg border border-hairline hover:bg-stone-100 dark:hover:bg-stone-700">
+  Clear
+</button>
+
+<span id="docs-search-status" class="text-xs text-muted"
+      role="status" aria-live="polite"></span>
             <span class="hidden sm:inline text-muted">⌘K</span>
           </div>
         </div>
@@ -374,13 +384,54 @@ python main.py dashboard --port 5000
       const dot=document.getElementById('theme-dot'); if(dot) dot.style.transform=isDark?'translateX(20px)':'translateX(0)';
       lucide.createIcons();
     }
-    function filterDocs(){
-      const q=document.getElementById('docs-search')?.value.toLowerCase()||'';
-      document.querySelectorAll('#docs-content > div').forEach(card=>{
-        const text=card.innerText.toLowerCase();
-        card.style.display=text.includes(q)?'':'none';
-      });
+    function filterDocs() {
+  const input = document.getElementById('docs-search');
+  const status = document.getElementById('docs-search-status');
+  const container = document.getElementById('docs-content');
+
+  const q = input.value.trim().toLowerCase();
+  const cards = container.querySelectorAll(':scope > div:not(#docs-empty-state)');
+
+  let count = 0;
+
+  cards.forEach(card => {
+    const text = card.innerText.toLowerCase();
+    const matches = !q || text.includes(q);
+
+    card.style.display = matches ? '' : 'none';
+
+    if (matches) count++;
+  });
+
+  let emptyState = document.getElementById('docs-empty-state');
+
+  if (q && count === 0) {
+    if (!emptyState) {
+      emptyState = document.createElement('div');
+      emptyState.id = 'docs-empty-state';
+      emptyState.className = 'card p-6 text-center text-muted';
+      emptyState.setAttribute('role', 'status');
+      container.appendChild(emptyState);
     }
+
+    emptyState.textContent = 'No documentation found. Try a different search term.';
+  } else if (emptyState) {
+    emptyState.remove();
+  }
+
+  if (status) {
+  status.textContent = q
+    ? `${count} of ${cards.length} sections found`
+    : `${cards.length} sections`;
+}
+}
+
+function clearDocsSearch() {
+  const input = document.getElementById('docs-search');
+  input.value = '';
+  filterDocs();
+  input.focus();
+}
     (function(){if(localStorage.getItem('theme')==='dark'){document.documentElement.classList.add('dark');setTimeout(()=>{const d=document.getElementById('theme-dot');if(d)d.style.transform='translateX(20px)';},50);}})();
     function showPage(name){
       document.querySelectorAll('[id^="page-"]').forEach(el=>el.classList.add('hidden'));
