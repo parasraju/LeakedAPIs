@@ -29,6 +29,25 @@ Points are subject to program rules.
 
 Following the defensive improvements? You can optionally star the repository. Starring is never required for issue assignment, contribution credit, or participation.
 
+## Local history retention cleanup (opt-in)
+
+Old entries in `scan_log` and `activity_log` are never deleted automatically during scanning, dashboard startup, or migration. If you want to prune local history manually, use `prune-history` with an explicit database path and a positive retention window in days:
+
+```sh
+# Read-only preview (default): prints the UTC cutoff and per-table counts
+python main.py prune-history --db path/to/found_keys.db --days 30
+
+# Apply deletion in one SQLite transaction
+python main.py prune-history --db path/to/found_keys.db --days 30 --apply
+
+# Optional JSON summary (counts and cutoff metadata only)
+python main.py prune-history --db path/to/found_keys.db --days 30 --json
+```
+
+Only rows strictly older than the UTC cutoff in `scan_log` and `activity_log` are removed. Findings (`keys`), `scan_progress`, `blocked_keys`, and JSON outputs are left untouched. Missing databases and unsupported legacy schemas are refused without creating or modifying files; see [SECURITY.md](SECURITY.md) for legacy data guidance.
+
+This command performs **ordinary SQLite row deletion**, not cryptographic erasure or disk-level wiping, and it does not revoke or protect an exposed credential.
+
 ## Security and responsible use
 
 Do not search for, validate, collect, use, or share someone else's credentials. Work with owned or explicitly authorized material and clearly fake test fixtures. If you discover an actual secret, stop and notify its owner privately so they can revoke or rotate it. See the [security reporting policy](SECURITY.md), including details on the minimized local record format and manual cleanup for legacy local data.
