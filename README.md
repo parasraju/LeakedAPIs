@@ -48,6 +48,18 @@ Only rows strictly older than the UTC cutoff in `scan_log` and `activity_log` ar
 
 This command performs **ordinary SQLite row deletion**, not cryptographic erasure or disk-level wiping, and it does not revoke or protect an exposed credential.
 
+## Preview the dashboard with synthetic data
+
+```sh
+python demo_dashboard.py
+```
+
+Open http://127.0.0.1:5001 (use `--port` to change it). Every page shows a "Synthetic demo / read-only" banner, with links for four states: `populated`, `empty`, `stale` and `error`. The records are made up and keys show as `[REDACTED]`.
+
+The demo is a single separate file. It does not import the application, open the database or JSON results, read `.env` files or credentials, start a scan, or contact any service. It has no buttons or write routes.
+
+Limitations: it is a simplified view, not a copy of the real dashboard, so layout changes there do not appear here. The stale and error states are simulated.
+
 ## Security and responsible use
 
 Do not search for, validate, collect, use, or share someone else's credentials. Work with owned or explicitly authorized material and clearly fake test fixtures. If you discover an actual secret, stop and notify its owner privately so they can revoke or rotate it. See the [security reporting policy](SECURITY.md), including details on the minimized local record format and manual cleanup for legacy local data.
