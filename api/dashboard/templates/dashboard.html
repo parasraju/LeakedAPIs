@@ -108,7 +108,7 @@
       <div class="flex items-center gap-2 text-sm min-w-0"><span class="font-semibold hidden sm:inline">Dashboard</span><span class="text-stone-400 hidden sm:inline">/</span><span id="breadcrumb-sub" class="text-stone-500 truncate">Scan</span><span id="scan-progress-text" class="hidden lg:inline text-xs text-stone-500 font-mono ml-2 truncate"></span></div>
       <div class="ml-auto flex items-center gap-2 shrink-0">
         <span class="hidden sm:inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 text-xs font-medium px-3 py-1 rounded-full border border-emerald-200 dark:border-emerald-800"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 live-dot"></span>Live</span>
-        <button id="theme-toggle" onclick="toggleTheme()" class="w-8 h-8 rounded-full border border-hairline flex items-center justify-center hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 dark:focus-visible:ring-white" aria-label="Toggle dark mode"><i data-lucide="moon" class="w-4 h-4 text-stone-600 dark:hidden"></i><i data-lucide="sun" class="w-4 h-4 text-stone-300 hidden dark:block"></i></button>
+        <button id="theme-toggle" onclick="toggleTheme()" class="w-8 h-8 rounded-full border border-hairline flex items-center justify-center hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-stone-900 dark:focus-visible:ring-white" aria-label="Toggle dark mode" aria-pressed="false"><i data-lucide="moon" class="w-4 h-4 text-stone-600 dark:hidden"></i><i data-lucide="sun" class="w-4 h-4 text-stone-300 hidden dark:block"></i></button>
         <div class="w-8 h-8 rounded-full bg-stone-900 dark:bg-white text-white dark:text-stone-900 flex items-center justify-center text-xs font-medium">P</div>
       </div>
     </header>
@@ -255,7 +255,7 @@
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 overflow-y-auto">
           <div class="card p-5 space-y-3">
             <h3 class="font-medium flex items-center gap-2"><i data-lucide="palette" class="w-4 h-4"></i> Appearance</h3>
-            <div class="flex items-center justify-between py-3 border-t border-hairline"><span class="text-sm">Dark Mode</span><button onclick="toggleTheme()" class="relative w-11 h-6 rounded-full bg-stone-200 dark:bg-stone-700 transition-colors focus-visible:outline-none focus-visible:ring-2" aria-label="Toggle dark mode"><span id="theme-dot" class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform"></span></button></div>
+            <div class="flex items-center justify-between py-3 border-t border-hairline"><span class="text-sm">Dark Mode</span><button id="settings-theme-toggle" onclick="toggleTheme()" class="relative w-11 h-6 rounded-full bg-stone-200 dark:bg-stone-700 transition-colors focus-visible:outline-none focus-visible:ring-2" aria-label="Toggle dark mode"  aria-pressed="false"><span id="theme-dot" class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform"></span></button></div>
             <div class="flex items-center justify-between py-2 border-t border-hairline"><span class="text-sm">Notifications</span><span class="text-xs text-muted">Toast + Activity</span></div>
             <p class="text-xs text-muted">Dark mode respects 4.5:1 contrast per UX guidelines. Toggle persists via localStorage.</p>
           </div>
@@ -378,12 +378,39 @@ python main.py dashboard --port 5000
     function parseDate(s){if(!s)return null;let t=s.trim();if(t.endsWith('Z')||/[+-]\d{2}:\d{2}$/.test(t)){const d=new Date(t);return isNaN(d)?null:d;}if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(t)){t=t.replace(' ','T')+'Z';const d=new Date(t);return isNaN(d)?null:d;}const d=new Date(t);return isNaN(d)?null:d;}
     function toggleSidebar(){const sb=document.getElementById('sidebar'),ov=document.getElementById('sidebar-overlay');const open=sb.classList.contains('-translate-x-full');sb.classList.toggle('-translate-x-full',!open);ov.classList.toggle('hidden',!open);}
     function toggleTokenVisibility(){const inp=document.getElementById('scan-tokens'),icon=document.getElementById('eye-icon');const isPass=inp.type==='password';inp.type=isPass?'text':'password';icon.setAttribute('data-lucide',isPass?'eye-off':'eye');lucide.createIcons();}
-    function toggleTheme(){
-      const isDark=document.documentElement.classList.toggle('dark');
-      localStorage.setItem('theme',isDark?'dark':'light');
-      const dot=document.getElementById('theme-dot'); if(dot) dot.style.transform=isDark?'translateX(20px)':'translateX(0)';
-      lucide.createIcons();
-    }
+   function syncThemeControls(isDark) {
+  const headerButton = document.getElementById('theme-toggle');
+  const settingsButton = document.getElementById('settings-theme-toggle');
+  const dot = document.getElementById('theme-dot');
+
+  if (headerButton) {
+    headerButton.setAttribute('aria-pressed', String(isDark));
+  }
+
+  if (settingsButton) {
+    settingsButton.setAttribute('aria-pressed', String(isDark));
+  }
+
+  if (dot) {
+    dot.style.transform = isDark
+      ? 'translateX(20px)'
+      : 'translateX(0)';
+  }
+}
+
+function toggleTheme() {
+  const isDark = document.documentElement.classList.toggle('dark');
+
+  syncThemeControls(isDark);
+
+  try {
+    localStorage.setItem('theme', isDark ? 'dark' : 'light');
+  } catch (error) {
+    // Theme switching should still work when browser storage is unavailable.
+  }
+
+  lucide.createIcons();
+}
     function filterDocs() {
   const input = document.getElementById('docs-search');
   const status = document.getElementById('docs-search-status');
@@ -432,7 +459,20 @@ function clearDocsSearch() {
   filterDocs();
   input.focus();
 }
-    (function(){if(localStorage.getItem('theme')==='dark'){document.documentElement.classList.add('dark');setTimeout(()=>{const d=document.getElementById('theme-dot');if(d)d.style.transform='translateX(20px)';},50);}})();
+(function () {
+  let savedTheme = null;
+
+  try {
+    savedTheme = localStorage.getItem('theme');
+  } catch (error) {
+    // Continue with the default light theme if storage is unavailable.
+  }
+
+  const isDark = savedTheme === 'dark';
+
+  document.documentElement.classList.toggle('dark', isDark);
+  syncThemeControls(isDark);
+})();
     function showPage(name){
       document.querySelectorAll('[id^="page-"]').forEach(el=>el.classList.add('hidden'));
       const target=document.getElementById('page-'+name); if(target) target.classList.remove('hidden');
