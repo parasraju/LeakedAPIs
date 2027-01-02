@@ -122,9 +122,21 @@ def lock_down(response):
     return response
 
 
+def _valid_port(value):
+    try:
+        port = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Port must be an integer between 1 and 65535.") from exc
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError("Port must be an integer between 1 and 65535.")
+    return port
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=BANNER)
-    parser.add_argument("--port", type=int, default=5001, help="local port (default: 5001)")
+    parser.add_argument(
+        "--port", type=_valid_port, default=5001, help="local port (1-65535, default: 5001)"
+    )
     args = parser.parse_args(argv)
     # load_dotenv=False stops Flask from reading .env or .flaskenv files.
     app.run(host="127.0.0.1", port=args.port, debug=False, use_reloader=False, load_dotenv=False)
