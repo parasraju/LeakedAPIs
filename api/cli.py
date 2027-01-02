@@ -72,7 +72,11 @@ def parse_args(argv=None):
         help="SQLite database path (default: found_keys.db)",
     )
     dash.add_argument("--port", type=int, default=5000, help="Dashboard port (default: 5000)")
-    dash.add_argument("--host", default="127.0.0.1", help="Dashboard host (default: 127.0.0.1)")
+    dash.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Loopback-only dashboard host (default: 127.0.0.1; remote access is unsupported)",
+    )
     dash.add_argument(
         "-t",
         "--tokens",
@@ -315,6 +319,13 @@ def main():
         run_scanner(args, db)
 
     elif args.mode == "dashboard":
+        from api.dashboard.app import start_dashboard, validate_loopback_host
+
+        try:
+            validated_host = validate_loopback_host(args.host)
+        except ValueError as exc:
+            sys.exit(str(exc))
+
         db = Database(args.output)
         db.initialize()
 
@@ -325,9 +336,7 @@ def main():
             t = threading.Thread(target=run_scanner, args=(scan_args, db), daemon=True)
             t.start()
 
-        from api.dashboard.app import start_dashboard
-
-        start_dashboard(db, host=args.host, port=args.port)
+        start_dashboard(db, host=validated_host, port=args.port)
 
     elif args.mode == "providers":
         run_providers(args.json)

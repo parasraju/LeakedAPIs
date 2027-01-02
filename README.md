@@ -4,6 +4,8 @@ A Python command-line application with a Flask dashboard for investigating accid
 
 **Winter of Code Social (WOCS):** Our contribution scope is defensive: protect sensitive values in reports, prevent accidental exposure in development, improve documentation, and make testing safe and reproducible. The existing application includes network-capable features; contributors do not need real credentials or live network scans to work on WOCS issues.
 
+The dashboard binds strictly to loopback addresses (`127.0.0.1`, `::1`, or `localhost`). Non-loopback/wildcard bindings and remote access are unsupported and rejected at startup.
+
 ## Getting started
 
 - Python 3 and Git
