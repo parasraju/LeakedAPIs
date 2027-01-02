@@ -501,8 +501,8 @@ def validate_loopback_host(host) -> str:
         return "127.0.0.1"
     try:
         addr = ipaddress.ip_address(candidate)
-    except ValueError as exc:
-        raise ValueError(msg) from exc
+    except ValueError:
+        raise ValueError(msg) from None
     if getattr(addr, "scope_id", None) is not None:
         raise ValueError(msg)
     if getattr(addr, "ipv4_mapped", None) is not None:

@@ -100,3 +100,19 @@ def test_api_instructor_start_dashboard_rejects_invalid_host_before_db_init() ->
             instructor.start_dashboard(host="::1%eth0", port=5000, db_path="unused.db")
     mock_db.assert_not_called()
     mock_start.assert_not_called()
+
+
+def test_validate_loopback_host_suppresses_chained_traceback_leak(dash_module) -> None:
+    import traceback
+
+    secret_host = "synthetic-malformed-host.invalid"
+    try:
+        dash_module.validate_loopback_host(secret_host)
+    except ValueError as exc:
+        assert exc.__cause__ is None
+        assert exc.__suppress_context__ is True
+        formatted = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+        assert "loopback" in formatted
+        assert secret_host not in formatted
+    else:
+        pytest.fail("Expected ValueError for malformed host")
