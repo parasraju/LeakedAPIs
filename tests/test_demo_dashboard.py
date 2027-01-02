@@ -178,3 +178,10 @@ def test_mutating_requests_are_rejected(client, method):
 def test_production_routes_do_not_exist(client, path):
     assert client.post(path).status_code == 404
     assert client.get(path).status_code == 404
+
+
+@pytest.mark.parametrize("bad_port", ["0", "-1", "65536", "abc"])
+def test_main_rejects_invalid_port(bad_port):
+    with pytest.raises(SystemExit) as exc_info:
+        demo_dashboard.main(["--port", bad_port])
+    assert exc_info.value.code == 2
