@@ -96,3 +96,21 @@ def test_validators_maps_every_supported_service():
     from api.patterns import SERVICES
 
     assert set(validators.VALIDATORS.keys()).issubset(set(SERVICES))
+
+
+def test_mask_redacts_short_keys_instead_of_returning_raw_value():
+    short_key = "DEMO_SHORT_KEY"
+    exact_limit = "DEMO_ONLY_123456"  # len == 16 == default head(10) + tail(6)
+    assert validators._mask(short_key) == "[REDACTED]"
+    assert validators._mask(exact_limit) == "[REDACTED]"
+    assert validators._mask("") == "[REDACTED]"
+    assert validators._mask("DEMO_ONLY_PREFIX_1234567890") == "DEMO_ONLY_...567890"
+
+
+def test_validator_logs_do_not_expose_short_key(fake_get, caplog):
+    fake_get([FakeResponse(status_code=200)])
+    short_key = "DEMO_NOT_REAL_1"
+    with caplog.at_level("INFO", logger="api.validators"):
+        assert validators.check_openai_key(short_key) is True
+    assert short_key not in caplog.text
+    assert "[REDACTED]" in caplog.text

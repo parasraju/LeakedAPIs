@@ -80,7 +80,9 @@ DISCORD_DEFAULT_USER_AGENT = "API-Instructor/1.0"
 
 
 def _mask(key: str, head: int = 10, tail: int = 6) -> str:
-    return f"{key[:head]}...{key[-tail:]}" if len(key) > head + tail else key
+    if not key or len(key) <= head + tail:
+        return "[REDACTED]"
+    return f"{key[:head]}...{key[-tail:]}"
 
 
 def check_openai_key(api_key: str) -> bool:
